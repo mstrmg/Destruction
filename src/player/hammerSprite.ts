@@ -2,7 +2,6 @@ import {
   ACESFilmicToneMapping,
   BoxGeometry,
   CanvasTexture,
-  CapsuleGeometry,
   CylinderGeometry,
   DirectionalLight,
   Group,
@@ -13,13 +12,9 @@ import {
   Object3D,
   PerspectiveCamera,
   PMREMGenerator,
-  Quaternion,
   RepeatWrapping,
   Scene,
-  SphereGeometry,
   SRGBColorSpace,
-  TorusGeometry,
-  Vector3,
   WebGLRenderer,
   type BufferGeometry,
   type Material,
@@ -164,23 +159,20 @@ function renderFrames(): Frame[] {
   const pmrem = new PMREMGenerator(renderer);
   const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = env;
-  scene.environmentIntensity = 0.7;
-  const sun = new DirectionalLight(0xfff1dc, 2.6);
+  scene.environmentIntensity = 0.55;
+  const sun = new DirectionalLight(0xfff1dc, 2.2);
   sun.position.set(-1.5, 2.5, 1.2);
   scene.add(sun);
   const rim = new DirectionalLight(0xbfd8ff, 1.2);
   rim.position.set(2, 0.5, -2);
   scene.add(rim);
-  scene.add(new HemisphereLight(0xcfe3ff, 0x6b5a45, 0.6));
+  scene.add(new HemisphereLight(0xcfe3ff, 0x8a7a65, 1.0));
 
   const camera = new PerspectiveCamera(60, DESIGN_W / DESIGN_H, 0.01, 10);
   const m = materials();
-  const { rig, hands } = buildHammerRig(m);
+  const rig = buildHammerRig(m);
   rig.scale.setScalar(HammerSprite.rigScale);
   scene.add(rig);
-  const arms = new Group();
-  scene.add(arms);
-  const shoulders = [new Vector3(0.5, -0.7, 0.2), new Vector3(-0.45, -0.75, 0.1)];
 
   const frames: Frame[] = [];
   const out = document.createElement('canvas');
@@ -192,16 +184,10 @@ function renderFrames(): Frame[] {
     rig.position.set(...pose.p);
     rig.rotation.set(pose.r[0], pose.r[1], pose.r[2], 'YXZ');
     rig.updateMatrixWorld(true);
-    // Forearms run from each glove's cuff back toward the shoulders, off screen.
-    for (const a of arms.children) disposeTree(a);
-    arms.clear();
-    hands.forEach((hand, k) => {
-      const wrist = hand.localToWorld(new Vector3(0.012, -0.07, 0.035));
-      arms.add(limb(wrist, shoulders[k], 0.045, 0.066, m.sleeve, m.band));
-    });
     renderer.render(scene, camera);
     octx.clearRect(0, 0, w, h);
     octx.drawImage(renderer.domElement, 0, 0);
+    flatten(octx, w, h, res);
     frames.push(crop(octx, w, h, res));
   }
   pmrem.dispose();
@@ -210,6 +196,56 @@ function renderFrames(): Frame[] {
   renderer.dispose();
   renderer.forceContextLoss();
   return frames;
+}
+
+/**
+ * Push the render a little toward a drawing: soften the shading into a few tone bands and
+ * draw a dark ink outline round the silhouette.
+ */
+function flatten(ctx: CanvasRenderingContext2D, w: number, h: number, res: number): void {
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const band = 40;
+  const mixK = 0.3;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 8) continue;
+    for (let k = 0; k < 3; k++) {
+      const v = d[i + k];
+      d[i + k] = v * (1 - mixK) + Math.round(v / band) * band * mixK;
+    }
+  }
+  const r = Math.max(1, Math.round(2.5 * res));
+  const solid = new Uint8Array(w * h);
+  for (let p = 0; p < w * h; p++) solid[p] = d[p * 4 + 3] > 100 ? 1 : 0;
+  // Grow the silhouette by r pixels (separable max filter), then ink the new ring.
+  const rowMax = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const o = y * w;
+    for (let x = 0; x < w; x++) {
+      if (!solid[o + x]) continue;
+      const x0 = Math.max(0, x - r);
+      const x1 = Math.min(w - 1, x + r);
+      for (let xx = x0; xx <= x1; xx++) rowMax[o + xx] = 1;
+    }
+  }
+  const grown = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!rowMax[y * w + x]) continue;
+      const y0 = Math.max(0, y - r);
+      const y1 = Math.min(h - 1, y + r);
+      for (let yy = y0; yy <= y1; yy++) grown[yy * w + x] = 1;
+    }
+  }
+  for (let p = 0; p < w * h; p++) {
+    if (!grown[p] || solid[p]) continue;
+    const i = p * 4;
+    d[i] = 24;
+    d[i + 1] = 20;
+    d[i + 2] = 18;
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
 }
 
 function disposeTree(root: Object3D): void {
@@ -284,28 +320,12 @@ function makeMaterials() {
   woodTex.colorSpace = SRGBColorSpace;
   woodTex.wrapS = woodTex.wrapT = RepeatWrapping;
 
-  const leather = document.createElement('canvas');
-  leather.width = leather.height = 128;
-  const l = leather.getContext('2d')!;
-  l.fillStyle = '#b9864a';
-  l.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 900; i++) {
-    l.fillStyle = `rgba(${Math.random() < 0.5 ? '110,70,30' : '230,190,130'},${Math.random() * 0.06})`;
-    l.fillRect(Math.random() * 128, Math.random() * 128, 2 + Math.random() * 3, 2 + Math.random() * 3);
-  }
-  const leatherTex = new CanvasTexture(leather);
-  leatherTex.colorSpace = SRGBColorSpace;
-  leatherTex.wrapS = leatherTex.wrapT = RepeatWrapping;
 
   return {
     wood: new MeshStandardMaterial({ map: woodTex, roughness: 0.55 }),
     grip: new MeshStandardMaterial({ color: 0x232325, roughness: 0.85 }),
     steel: new MeshPhysicalMaterial({ color: 0x6c737a, metalness: 1, roughness: 0.33, clearcoat: 0.2 }),
     face: new MeshPhysicalMaterial({ color: 0xa9b0b6, metalness: 1, roughness: 0.18 }),
-    glove: new MeshStandardMaterial({ map: leatherTex, roughness: 0.62 }),
-    cuff: new MeshStandardMaterial({ color: 0x6b4520, roughness: 0.9 }),
-    sleeve: new MeshStandardMaterial({ color: 0x4a5560, roughness: 0.85 }),
-    band: new MeshStandardMaterial({ color: 0xf2a33a, roughness: 0.5 }),
   };
 }
 
@@ -317,10 +337,10 @@ function put(parent: Object3D, geo: BufferGeometry, mat: Material, x: number, y:
 }
 
 /**
- * Hammer and two gloves in one rig. Rig origin is the lower hand; the handle runs up +Y and
+ * The hammer. Rig origin is where the lower hand would grip; the handle runs up +Y and
  * the head's long axis runs along Z, so it points away from the viewer, not sideways.
  */
-function buildHammerRig(m: Mats): { rig: Group; hands: Object3D[] } {
+function buildHammerRig(m: Mats): Group {
   const rig = new Group();
   // Handle: slight taper, flared knob at the butt, black grip wrap at the bottom.
   put(rig, new CylinderGeometry(0.017, 0.021, 0.86, 20), m.wood, 0, 0.36, 0);
@@ -338,43 +358,5 @@ function buildHammerRig(m: Mats): { rig: Group; hands: Object3D[] } {
   }
   put(head, new CylinderGeometry(0.026, 0.03, 0.04, 16), m.steel, 0, -0.06, 0);
 
-  return { rig, hands: [glove(rig, 0.0, m), glove(rig, 0.22, m)] };
-}
-
-/** A gloved hand wrapped round the handle at height y; fingers curl round the far side. */
-function glove(rig: Group, y: number, m: Mats): Object3D {
-  const hand = new Group();
-  hand.position.set(0, y, 0);
-  rig.add(hand);
-  // Back of the hand: a flattened pad behind the handle with a row of knuckles along its edge.
-  const back = put(hand, new SphereGeometry(0.046, 24, 16), m.glove, 0.008, 0, 0.03);
-  back.scale.set(0.95, 1.1, 0.6);
-  for (let i = 0; i < 4; i++) {
-    const k = put(hand, new SphereGeometry(0.0135, 12, 8), m.glove, -0.03, 0.036 - i * 0.025, 0.026);
-    k.scale.set(0.8, 1, 1);
-  }
-  // Stitched seam down the back.
-  const seam = put(hand, new BoxGeometry(0.003, 0.08, 0.003), m.cuff, 0.012, 0.0, 0.058);
-  seam.rotation.z = 0.1;
-  for (let i = 0; i < 4; i++) {
-    const f = put(hand, new TorusGeometry(0.0345, 0.0128 - i * 0.0007, 10, 20, Math.PI * 1.45), m.glove, 0, 0.036 - i * 0.025, 0);
-    f.rotation.set(Math.PI / 2, 0, Math.PI * 0.05);
-  }
-  const thumb = put(hand, new CapsuleGeometry(0.0125, 0.045, 6, 12), m.glove, -0.012, 0.045, -0.02);
-  thumb.rotation.set(0.3, 0, 1.25);
-  const cuff = put(hand, new CylinderGeometry(0.046, 0.05, 0.035, 18), m.cuff, 0.012, -0.06, 0.03);
-  cuff.rotation.x = 0.35;
-  return hand;
-}
-
-/** A sleeved forearm from a to b, with a reflective band. */
-function limb(a: Vector3, b: Vector3, r0: number, r1: number, mat: Material, band: Material): Group {
-  const g = new Group();
-  const len = a.distanceTo(b);
-  put(g, new CylinderGeometry(r1, r0, len, 20, 1, true), mat, 0, len / 2, 0);
-  const rb = r0 + (r1 - r0) * 0.32 + 0.002;
-  put(g, new CylinderGeometry(rb, rb, 0.03, 20, 1, true), band, 0, len * 0.32, 0);
-  g.position.copy(a);
-  g.quaternion.copy(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), b.clone().sub(a).normalize()));
-  return g;
+  return rig;
 }

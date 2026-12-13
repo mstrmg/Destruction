@@ -42,9 +42,9 @@ drag on the right half to look, hold **SWING** to wind up and let go to hit (you
 the button to aim while holding it), **JUMP** to jump, and the pause button top left.
 Phones start on low graphics.
 
-The sledgehammer and gloves are flat pictures drawn on a 2D canvas over the view
+The sledgehammer is a flat picture drawn on a 2D canvas over the view
 (`src/player/hammerSprite.ts`). A modelled hammer is rendered once at start-up, in its own
-studio lighting, into 17 frames along the swing; play just picks a frame and moves it on
+studio lighting, into 17 frames along the swing, with softened shading and an ink outline; play just picks a frame and moves it on
 screen, so it looks solid but never touches or picks up light from the world.
 
 ### The job
