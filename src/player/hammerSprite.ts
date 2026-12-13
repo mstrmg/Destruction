@@ -1,55 +1,108 @@
+import {
+  ACESFilmicToneMapping,
+  BoxGeometry,
+  CanvasTexture,
+  CapsuleGeometry,
+  CylinderGeometry,
+  DirectionalLight,
+  Group,
+  HemisphereLight,
+  Mesh,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  PerspectiveCamera,
+  PMREMGenerator,
+  Quaternion,
+  RepeatWrapping,
+  Scene,
+  SphereGeometry,
+  SRGBColorSpace,
+  TorusGeometry,
+  Vector3,
+  WebGLRenderer,
+  type BufferGeometry,
+  type Material,
+} from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+
 /**
- * Flat, pixel-art first-person sledgehammer drawn on a 2D canvas laid over the 3D view,
- * in the style of classic sprite shooters. Nothing here exists in the 3D scene.
+ * The first-person sledgehammer as a flat picture laid over the screen.
  *
- * Each frame is painted with Canvas2D at a low resolution, then quantised: alpha is
- * dithered to on/off, colours are reduced to a small ramp with ordered dithering, and
- * silhouette edges get a dark outline. The canvas is scaled up with nearest-neighbour.
+ * At start-up a modelled hammer and gloved hands are rendered once, in a private studio
+ * scene, into a strip of still frames along the swing. During play those frames are drawn
+ * on a 2D canvas over the game view and moved in screen space. They share no lighting,
+ * shadows or depth with the world, so the hammer looks solid but never touches anything.
  */
 
-const W = 540;
-const H = 240;
-/** Redraw rate. Low on purpose: the stepped motion is part of the look. */
-const FPS = 18;
+/** Frames along the swing arc: a = -1 fully raised, 0 at rest, 1 at the bottom of the strike. */
+const FRAMES = 17;
+/** Frames are laid out at this design size and scaled to the screen by height. */
+const DESIGN_W = 1280;
+const DESIGN_H = 720;
 
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
-
-interface Pose {
-  gx: number; // lower-hand grip position, sprite pixels
-  gy: number;
-  ang: number; // handle angle in degrees; 0 = straight up, positive leans right
-  scale: number;
+interface Frame {
+  img: HTMLCanvasElement;
+  x: number; // crop offset in design pixels
+  y: number;
 }
 
-const REST: Pose = { gx: 352, gy: 258, ang: -22, scale: 1 };
-const RAISED: Pose = { gx: 372, gy: 248, ang: 38, scale: 1.12 };
-const STRUCK: Pose = { gx: 286, gy: 278, ang: -8, scale: 0.86 };
+type V3 = [number, number, number];
+interface Pose {
+  p: V3; // rig position in view space (camera at origin looking -Z)
+  r: V3; // rig rotation, YXZ order: x tips the handle top away from the viewer
+}
 
-function blend(windup: number, strike: number): Pose {
-  const f = (k: keyof Pose) => REST[k] + (RAISED[k] - REST[k]) * windup + (STRUCK[k] - REST[k]) * strike;
-  return { gx: f('gx'), gy: f('gy'), ang: f('ang'), scale: f('scale') };
+export const POSES: { raised: Pose; rest: Pose; struck: Pose } = {
+  raised: { p: [0.3, -0.2, -0.45], r: [0.6, -0.1, -0.3] },
+  rest: { p: [0.27, -0.3, -0.5], r: [-1.0, 0.15, 0.1] },
+  struck: { p: [0.14, -0.24, -0.42], r: [-1.45, 0.05, 0.15] },
+};
+
+function poseAt(a: number): Pose {
+  const { raised, rest, struck } = POSES;
+  const [to, k] = a < 0 ? [raised, -a] : [struck, a];
+  const e = k * k * (3 - 2 * k);
+  const mix = (u: V3, v: V3) => u.map((x, i) => x + (v[i] - x) * e) as V3;
+  return { p: mix(rest.p, to.p), r: mix(rest.r, to.r) };
 }
 
 export class HammerSprite {
   readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  private acc = 1;
+  private frames: Frame[] = [];
   private windup = 0;
   private strike = 0;
-  private trail: Pose[] = [];
   private bobX = 0;
   private bobY = 0;
+  private lastKey = '';
+  private prevFrame = -1;
+  private scale = 1;
+  /** The key poses, exposed for tuning from the console: edit, then call rebuild(). */
+  readonly poses = POSES;
+  /** Overall size of the hammer rig. */
+  static rigScale = 1.2;
 
   constructor(parent: HTMLElement) {
     this.canvas = document.createElement('canvas');
     this.canvas.id = 'viewmodel';
-    this.canvas.width = W;
-    this.canvas.height = H;
     parent.appendChild(this.canvas);
-    this.ctx = this.canvas.getContext('2d', { willReadFrequently: true })!;
+    this.ctx = this.canvas.getContext('2d')!;
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    this.rebuild();
   }
 
-  /** windup 0..1 raises the hammer back over the shoulder; strike 0..1 drives it down at the crosshair. */
+  /** Re-render the frames (after changing POSES while tuning). */
+  rebuild(): void {
+    try {
+      this.frames = renderFrames();
+    } catch (err) {
+      console.warn('hammer sprite: could not render frames', err);
+    }
+    this.lastKey = '';
+  }
+
   setPose(windup: number, strike: number): void {
     this.windup = windup;
     this.strike = strike;
@@ -57,234 +110,271 @@ export class HammerSprite {
 
   /** Walk bob: phase in radians, amount 0..1. */
   setBob(phase: number, amount: number): void {
-    this.bobX = Math.cos(phase * 0.5) * 7 * amount;
-    this.bobY = Math.abs(Math.sin(phase * 0.5)) * 6 * amount;
+    this.bobX = Math.cos(phase * 0.5) * 16 * amount;
+    this.bobY = Math.abs(Math.sin(phase * 0.5)) * 14 * amount;
   }
 
-  update(dt: number): void {
-    this.acc += dt;
-    if (this.acc < 1 / FPS) return;
-    this.acc = 0;
-    const pose = blend(this.windup, this.strike);
-    pose.gx += this.bobX;
-    pose.gy += this.bobY;
-    // Keep the last couple of poses while swinging fast for a dithered smear.
-    const swinging = this.strike > 0.05 && this.strike < 0.98;
-    this.trail = swinging ? [...this.trail.slice(-1), pose] : [pose];
-    this.draw(pose);
-  }
-
-  private draw(pose: Pose): void {
+  update(_dt: number): void {
+    if (!this.frames.length) return;
+    const a = this.strike > 0 ? Math.min(1.1, this.strike) : -this.windup;
+    const f = Math.max(0, Math.min(FRAMES - 1, Math.round(((Math.min(1, a) + 1) / 2) * (FRAMES - 1))));
+    // Recovery overshoots past the last strike frame; show that as a downward nudge.
+    const extra = a > 1 ? (a - 1) * 160 : 0;
+    const key = `${f}|${extra.toFixed(0)}|${this.bobX.toFixed(0)}|${this.bobY.toFixed(0)}|${this.canvas.width}`;
+    if (key === this.lastKey) return;
+    this.lastKey = key;
     const c = this.ctx;
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, W, H);
-    for (let i = 0; i < this.trail.length - 1; i++) {
-      c.globalAlpha = 0.45;
-      this.drawHammer(this.trail[i], false);
+    c.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    const s = this.scale;
+    const ox = (this.canvas.width - DESIGN_W * s) / 2 + this.bobX * s;
+    const oy = (this.bobY + extra) * s;
+    const draw = (fr: Frame) => c.drawImage(fr.img, ox + fr.x * s, oy + fr.y * s, fr.img.width * s, fr.img.height * s);
+    // Fast swings leave a faint after-image of the previous frame.
+    if (this.strike > 0.05 && this.strike < 1 && this.prevFrame >= 0 && this.prevFrame !== f && Math.abs(this.prevFrame - f) <= 4) {
+      c.globalAlpha = 0.3;
+      draw(this.frames[this.prevFrame]);
+      c.globalAlpha = 1;
     }
-    c.globalAlpha = 1;
-    this.drawArms(pose);
-    this.drawHammer(pose, true);
-    this.quantise();
+    draw(this.frames[f]);
+    this.prevFrame = f;
   }
 
-  private drawArms(p: Pose): void {
-    const c = this.ctx;
-    const a = (p.ang * Math.PI) / 180;
-    const ux = Math.sin(a);
-    const uy = -Math.cos(a);
-    const upper = { x: p.gx + ux * 46 * p.scale, y: p.gy + uy * 46 * p.scale };
-    const sleeve = (x0: number, y0: number, x1: number, y1: number, w: number) => {
-      c.lineCap = 'round';
-      c.strokeStyle = '#7a2c08';
-      c.lineWidth = w + 4;
-      line(c, x0, y0, x1, y1);
-      c.strokeStyle = '#e2601a';
-      c.lineWidth = w;
-      line(c, x0, y0, x1, y1);
-      c.strokeStyle = '#ff9a4a';
-      c.lineWidth = w * 0.3;
-      line(c, x0 - w * 0.22, y0, x1 - w * 0.22, y1);
-      // Reflective band.
-      const t = 0.55;
-      c.strokeStyle = '#d9dde0';
-      c.lineWidth = w + 1;
-      line(c, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, x0 + (x1 - x0) * (t + 0.08), y0 + (y1 - y0) * (t + 0.08));
-    };
-    // Left arm reaches up to the top hand, right arm holds the end of the handle.
-    sleeve(upper.x - 4, upper.y + 10, upper.x - 70, H + 40, 26 * p.scale);
-    sleeve(p.gx + 4, p.gy + 10, p.gx + 50, H + 50, 30 * p.scale);
-  }
-
-  private drawHammer(p: Pose, withHands: boolean): void {
-    const c = this.ctx;
-    const s = p.scale;
-    c.save();
-    c.translate(p.gx, p.gy);
-    c.rotate((p.ang * Math.PI) / 180);
-    c.scale(s, s);
-    const len = 122;
-
-    // Handle: hickory, lighter down the middle.
-    const hw = 9;
-    const wood = c.createLinearGradient(-hw / 2, 0, hw / 2, 0);
-    wood.addColorStop(0, '#5a3517');
-    wood.addColorStop(0.35, '#c58a4c');
-    wood.addColorStop(0.6, '#a86f36');
-    wood.addColorStop(1, '#4a2a10');
-    c.fillStyle = '#2a170a';
-    c.fillRect(-hw / 2 - 1, -len, hw + 2, len + 24);
-    c.fillStyle = wood;
-    c.fillRect(-hw / 2, -len, hw, len + 23);
-    // Flared butt end.
-    c.fillStyle = '#3a2210';
-    c.fillRect(-hw / 2 - 2, 14, hw + 4, 10);
-    c.fillStyle = '#9a6430';
-    c.fillRect(-hw / 2 - 1, 15, hw + 2, 3);
-    c.fillStyle = 'rgba(70,40,15,0.6)';
-    for (let y = -len + 8; y < 18; y += 13) c.fillRect(-1, y, 1, 6);
-
-    // Head: a steel block across the top of the handle, shaded as a box seen from
-    // below and to the left so it reads as solid even though it is flat.
-    const hx = 30;
-    const hh = 26;
-    const dx = 7; // depth offset of the far faces
-    const dy = -8;
-    const top = -len - hh / 2;
-    const poly = (pts: number[], fill: string | CanvasGradient) => {
-      c.fillStyle = fill;
-      c.beginPath();
-      c.moveTo(pts[0], pts[1]);
-      for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]);
-      c.closePath();
-      c.fill();
-    };
-    // Dark backing for an outline.
-    poly([-hx - 2, top - 2, -hx + dx - 2, top + dy - 2, hx + dx + 2, top + dy - 2, hx + dx + 2, top + hh + dy + 2, hx + 2, top + hh + 2, -hx - 2, top + hh + 2], '#141619');
-    // Top face, catching the sky.
-    const topG = c.createLinearGradient(-hx, 0, hx + dx, 0);
-    topG.addColorStop(0, '#d7dde2');
-    topG.addColorStop(1, '#a3abb2');
-    poly([-hx, top, -hx + dx, top + dy, hx + dx, top + dy, hx, top], topG);
-    // Right end face (a striking face), in shadow.
-    poly([hx, top, hx + dx, top + dy, hx + dx, top + hh + dy, hx, top + hh], '#3d4247');
-    // Front face.
-    const steel = c.createLinearGradient(0, top, 0, top + hh);
-    steel.addColorStop(0, '#a9b1b8');
-    steel.addColorStop(0.35, '#7d858c');
-    steel.addColorStop(0.8, '#50565c');
-    steel.addColorStop(1, '#2f3337');
-    c.fillStyle = steel;
-    c.fillRect(-hx, top, hx * 2, hh);
-    // Chamfers at both ends of the front face.
-    c.fillStyle = '#62696f';
-    c.fillRect(-hx, top, 4, hh);
-    c.fillStyle = '#41464b';
-    c.fillRect(hx - 4, top, 4, hh);
-    // Wear, a glint and the eye where the handle goes in.
-    c.fillStyle = '#eef2f5';
-    c.fillRect(-hx + 8, top + 3, 16, 2);
-    c.fillRect(-hx + 8, top + 5, 5, 1);
-    c.fillStyle = '#2a2d31';
-    c.fillRect(-5, top + hh - 6, 10, 6);
-    c.fillStyle = '#8a5a2a';
-    c.fillRect(-3, top + hh - 5, 6, 5);
-
-    if (withHands) {
-      glove(c, 0, 0);
-      glove(c, 0, -46);
-    }
-    c.restore();
-  }
-
-  /** Dither alpha to on/off, posterise colours, and outline the silhouette. */
-  private quantise(): void {
-    const img = this.ctx.getImageData(0, 0, W, H);
-    const d = img.data;
-    const solid = new Uint8Array(W * H);
-    const levels = 7;
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const i = (y * W + x) * 4;
-        const th = BAYER[(y & 3) * 4 + (x & 3)];
-        const a = d[i + 3] / 255;
-        if (a <= th * 0.98) {
-          d[i + 3] = 0;
-          continue;
-        }
-        solid[y * W + x] = 1;
-        // Canvas stores premultiplied-then-unpremultiplied values; partial alpha pixels
-        // come back with the right colour, so just quantise them.
-        for (let k = 0; k < 3; k++) {
-          const v = (d[i + k] / 255) * levels + (th - 0.5);
-          d[i + k] = Math.max(0, Math.min(255, Math.round(v) * (255 / levels)));
-        }
-        d[i + 3] = 255;
-      }
-    }
-    // One-pixel dark rim where the sprite meets the background.
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        if (!solid[y * W + x]) continue;
-        const edge =
-          (x > 0 && !solid[y * W + x - 1]) ||
-          (x < W - 1 && !solid[y * W + x + 1]) ||
-          (y > 0 && !solid[(y - 1) * W + x]);
-        if (edge) {
-          const i = (y * W + x) * 4;
-          d[i] *= 0.35;
-          d[i + 1] *= 0.35;
-          d[i + 2] *= 0.35;
-        }
-      }
-    }
-    this.ctx.putImageData(img, 0, 0);
+  private resize(): void {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    this.canvas.width = Math.round(window.innerWidth * dpr);
+    this.canvas.height = Math.round(window.innerHeight * dpr);
+    this.scale = this.canvas.height / DESIGN_H;
+    this.lastKey = '';
   }
 }
 
-function line(c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number): void {
-  c.beginPath();
-  c.moveTo(x0, y0);
-  c.lineTo(x1, y1);
-  c.stroke();
+/** Render every swing frame in a throwaway WebGL context and keep them as cropped 2D canvases. */
+function renderFrames(): Frame[] {
+  const res = Math.min(1, Math.max(0.6, (window.innerHeight * Math.min(window.devicePixelRatio || 1, 1.5)) / DESIGN_H));
+  const w = Math.round(DESIGN_W * res);
+  const h = Math.round(DESIGN_H * res);
+  const renderer = new WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(w, h, false);
+  renderer.setClearColor(0x000000, 0);
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.outputColorSpace = SRGBColorSpace;
+
+  const scene = new Scene();
+  const pmrem = new PMREMGenerator(renderer);
+  const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = env;
+  scene.environmentIntensity = 0.7;
+  const sun = new DirectionalLight(0xfff1dc, 2.6);
+  sun.position.set(-1.5, 2.5, 1.2);
+  scene.add(sun);
+  const rim = new DirectionalLight(0xbfd8ff, 1.2);
+  rim.position.set(2, 0.5, -2);
+  scene.add(rim);
+  scene.add(new HemisphereLight(0xcfe3ff, 0x6b5a45, 0.6));
+
+  const camera = new PerspectiveCamera(60, DESIGN_W / DESIGN_H, 0.01, 10);
+  const m = materials();
+  const { rig, hands } = buildHammerRig(m);
+  rig.scale.setScalar(HammerSprite.rigScale);
+  scene.add(rig);
+  const arms = new Group();
+  scene.add(arms);
+  const shoulders = [new Vector3(0.5, -0.7, 0.2), new Vector3(-0.45, -0.75, 0.1)];
+
+  const frames: Frame[] = [];
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const octx = out.getContext('2d', { willReadFrequently: true })!;
+  for (let i = 0; i < FRAMES; i++) {
+    const pose = poseAt((i / (FRAMES - 1)) * 2 - 1);
+    rig.position.set(...pose.p);
+    rig.rotation.set(pose.r[0], pose.r[1], pose.r[2], 'YXZ');
+    rig.updateMatrixWorld(true);
+    // Forearms run from each glove's cuff back toward the shoulders, off screen.
+    for (const a of arms.children) disposeTree(a);
+    arms.clear();
+    hands.forEach((hand, k) => {
+      const wrist = hand.localToWorld(new Vector3(0.012, -0.07, 0.035));
+      arms.add(limb(wrist, shoulders[k], 0.045, 0.066, m.sleeve, m.band));
+    });
+    renderer.render(scene, camera);
+    octx.clearRect(0, 0, w, h);
+    octx.drawImage(renderer.domElement, 0, 0);
+    frames.push(crop(octx, w, h, res));
+  }
+  pmrem.dispose();
+  env.dispose();
+  disposeTree(scene);
+  renderer.dispose();
+  renderer.forceContextLoss();
+  return frames;
 }
 
-/** A tan leather work glove wrapped round the handle at local (x, y). */
-function glove(c: CanvasRenderingContext2D, x: number, y: number): void {
-  c.save();
-  c.translate(x, y);
-  // Back of the hand, mostly to the left of the handle.
-  c.fillStyle = '#3b2410';
-  roundRect(c, -22, -14, 34, 30, 9);
-  const leather = c.createLinearGradient(-20, -12, 10, 14);
-  leather.addColorStop(0, '#f0c27a');
-  leather.addColorStop(0.5, '#c88f42');
-  leather.addColorStop(1, '#7d5321');
-  c.fillStyle = leather;
-  roundRect(c, -20, -12, 30, 26, 8);
-  // Fingers wrapped over the front of the handle.
+function disposeTree(root: Object3D): void {
+  root.traverse((o) => {
+    if (o instanceof Mesh) o.geometry.dispose();
+  });
+}
+
+/** Trim transparent borders; positions are kept in design pixels. */
+function crop(ctx: CanvasRenderingContext2D, w: number, h: number, res: number): Frame {
+  const d = ctx.getImageData(0, 0, w, h).data;
+  let x0 = w;
+  let y0 = h;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < h; y += 2) {
+    for (let x = 0; x < w; x += 2) {
+      if (d[(y * w + x) * 4 + 3] > 4) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) {
+    x0 = y0 = 0;
+    x1 = y1 = 1;
+  }
+  x0 = Math.max(0, x0 - 2);
+  y0 = Math.max(0, y0 - 2);
+  x1 = Math.min(w - 1, x1 + 2);
+  y1 = Math.min(h - 1, y1 + 2);
+  const img = document.createElement('canvas');
+  img.width = x1 - x0 + 1;
+  img.height = y1 - y0 + 1;
+  img.getContext('2d')!.drawImage(ctx.canvas, x0, y0, img.width, img.height, 0, 0, img.width, img.height);
+  return { img: res === 1 ? img : rescale(img, 1 / res), x: x0 / res, y: y0 / res };
+}
+
+function rescale(src: HTMLCanvasElement, k: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = Math.round(src.width * k);
+  c.height = Math.round(src.height * k);
+  const g = c.getContext('2d')!;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+
+type Mats = ReturnType<typeof makeMaterials>;
+let mats: Mats | null = null;
+const materials = (): Mats => (mats ??= makeMaterials());
+
+function makeMaterials() {
+  const grain = document.createElement('canvas');
+  grain.width = 64;
+  grain.height = 512;
+  const g = grain.getContext('2d')!;
+  g.fillStyle = '#b07a42';
+  g.fillRect(0, 0, 64, 512);
+  for (let i = 0; i < 70; i++) {
+    g.strokeStyle = `rgba(${90 + Math.random() * 40},${50 + Math.random() * 25},20,${0.15 + Math.random() * 0.3})`;
+    g.lineWidth = 1 + Math.random() * 2;
+    const x = Math.random() * 64;
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.bezierCurveTo(x + 6, 170, x - 6, 340, x + 3, 512);
+    g.stroke();
+  }
+  const woodTex = new CanvasTexture(grain);
+  woodTex.colorSpace = SRGBColorSpace;
+  woodTex.wrapS = woodTex.wrapT = RepeatWrapping;
+
+  const leather = document.createElement('canvas');
+  leather.width = leather.height = 128;
+  const l = leather.getContext('2d')!;
+  l.fillStyle = '#b9864a';
+  l.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) {
+    l.fillStyle = `rgba(${Math.random() < 0.5 ? '110,70,30' : '230,190,130'},${Math.random() * 0.06})`;
+    l.fillRect(Math.random() * 128, Math.random() * 128, 2 + Math.random() * 3, 2 + Math.random() * 3);
+  }
+  const leatherTex = new CanvasTexture(leather);
+  leatherTex.colorSpace = SRGBColorSpace;
+  leatherTex.wrapS = leatherTex.wrapT = RepeatWrapping;
+
+  return {
+    wood: new MeshStandardMaterial({ map: woodTex, roughness: 0.55 }),
+    grip: new MeshStandardMaterial({ color: 0x232325, roughness: 0.85 }),
+    steel: new MeshPhysicalMaterial({ color: 0x6c737a, metalness: 1, roughness: 0.33, clearcoat: 0.2 }),
+    face: new MeshPhysicalMaterial({ color: 0xa9b0b6, metalness: 1, roughness: 0.18 }),
+    glove: new MeshStandardMaterial({ map: leatherTex, roughness: 0.62 }),
+    cuff: new MeshStandardMaterial({ color: 0x6b4520, roughness: 0.9 }),
+    sleeve: new MeshStandardMaterial({ color: 0x4a5560, roughness: 0.85 }),
+    band: new MeshStandardMaterial({ color: 0xf2a33a, roughness: 0.5 }),
+  };
+}
+
+function put(parent: Object3D, geo: BufferGeometry, mat: Material, x: number, y: number, z: number): Mesh {
+  const mesh = new Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
+/**
+ * Hammer and two gloves in one rig. Rig origin is the lower hand; the handle runs up +Y and
+ * the head's long axis runs along Z, so it points away from the viewer, not sideways.
+ */
+function buildHammerRig(m: Mats): { rig: Group; hands: Object3D[] } {
+  const rig = new Group();
+  // Handle: slight taper, flared knob at the butt, black grip wrap at the bottom.
+  put(rig, new CylinderGeometry(0.017, 0.021, 0.86, 20), m.wood, 0, 0.36, 0);
+  put(rig, new CylinderGeometry(0.026, 0.022, 0.035, 20), m.wood, 0, -0.085, 0);
+  put(rig, new CylinderGeometry(0.0225, 0.0225, 0.16, 20), m.grip, 0, 0, 0);
+
+  // Head: a long steel block along Z with bevelled octagonal striking faces at both ends.
+  const head = new Group();
+  head.position.set(0, 0.79, 0);
+  rig.add(head);
+  put(head, new BoxGeometry(0.095, 0.095, 0.22), m.steel, 0, 0, 0);
+  for (const z of [-0.122, 0.122]) {
+    const face = put(head, new CylinderGeometry(0.058, 0.064, 0.026, 8), m.face, 0, 0, z);
+    face.rotation.set(z < 0 ? -Math.PI / 2 : Math.PI / 2, Math.PI / 8, 0, 'XYZ');
+  }
+  put(head, new CylinderGeometry(0.026, 0.03, 0.04, 16), m.steel, 0, -0.06, 0);
+
+  return { rig, hands: [glove(rig, 0.0, m), glove(rig, 0.22, m)] };
+}
+
+/** A gloved hand wrapped round the handle at height y; fingers curl round the far side. */
+function glove(rig: Group, y: number, m: Mats): Object3D {
+  const hand = new Group();
+  hand.position.set(0, y, 0);
+  rig.add(hand);
+  // Back of the hand: a flattened pad behind the handle with a row of knuckles along its edge.
+  const back = put(hand, new SphereGeometry(0.046, 24, 16), m.glove, 0.008, 0, 0.03);
+  back.scale.set(0.95, 1.1, 0.6);
   for (let i = 0; i < 4; i++) {
-    const fy = -11 + i * 6.4;
-    c.fillStyle = '#4a2d12';
-    roundRect(c, -4, fy, 20, 6.2, 3);
-    c.fillStyle = i % 2 ? '#b77f38' : '#cf9a52';
-    roundRect(c, -3, fy + 0.6, 18, 4.6, 2.4);
-    c.fillStyle = '#f6d39a';
-    c.fillRect(9, fy + 1, 3, 2);
+    const k = put(hand, new SphereGeometry(0.0135, 12, 8), m.glove, -0.03, 0.036 - i * 0.025, 0.026);
+    k.scale.set(0.8, 1, 1);
   }
-  // Thumb over the top finger.
-  c.fillStyle = '#4a2d12';
-  roundRect(c, -12, -17, 18, 9, 4);
-  c.fillStyle = '#d9a55c';
-  roundRect(c, -11, -16, 16, 7, 3.5);
-  // Cuff.
-  c.fillStyle = '#5b3a18';
-  c.fillRect(-22, 12, 30, 6);
-  c.restore();
+  // Stitched seam down the back.
+  const seam = put(hand, new BoxGeometry(0.003, 0.08, 0.003), m.cuff, 0.012, 0.0, 0.058);
+  seam.rotation.z = 0.1;
+  for (let i = 0; i < 4; i++) {
+    const f = put(hand, new TorusGeometry(0.0345, 0.0128 - i * 0.0007, 10, 20, Math.PI * 1.45), m.glove, 0, 0.036 - i * 0.025, 0);
+    f.rotation.set(Math.PI / 2, 0, Math.PI * 0.05);
+  }
+  const thumb = put(hand, new CapsuleGeometry(0.0125, 0.045, 6, 12), m.glove, -0.012, 0.045, -0.02);
+  thumb.rotation.set(0.3, 0, 1.25);
+  const cuff = put(hand, new CylinderGeometry(0.046, 0.05, 0.035, 18), m.cuff, 0.012, -0.06, 0.03);
+  cuff.rotation.x = 0.35;
+  return hand;
 }
 
-function roundRect(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  c.beginPath();
-  c.roundRect(x, y, w, h, r);
-  c.fill();
+/** A sleeved forearm from a to b, with a reflective band. */
+function limb(a: Vector3, b: Vector3, r0: number, r1: number, mat: Material, band: Material): Group {
+  const g = new Group();
+  const len = a.distanceTo(b);
+  put(g, new CylinderGeometry(r1, r0, len, 20, 1, true), mat, 0, len / 2, 0);
+  const rb = r0 + (r1 - r0) * 0.32 + 0.002;
+  put(g, new CylinderGeometry(rb, rb, 0.03, 20, 1, true), band, 0, len * 0.32, 0);
+  g.position.copy(a);
+  g.quaternion.copy(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+  return g;
 }

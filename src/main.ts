@@ -249,7 +249,7 @@ class Game {
     }
     const mat = this.voxelMaterialAt(owner, inside);
     const radius = 0.14 + 0.1 * power;
-    const amount = HP_PER_HIT * 2.4 * power;
+    const amount = HP_PER_HIT * 3.0 * power;
     const broke = this.destruction.damageCollider(hit.collider, inside, radius, amount, 'hammer');
     if (owner.kind === 'piece') {
       const imp = dir.clone().multiplyScalar(30 * power);

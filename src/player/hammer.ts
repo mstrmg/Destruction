@@ -3,7 +3,7 @@ import { HammerSprite } from './hammerSprite';
 /** Wind-up time for a full-power swing. */
 export const MAX_CHARGE = 0.8;
 const SWING_TIME = 0.13;
-const RECOVER_TIME = 0.6;
+const RECOVER_TIME = 0.45;
 
 type State = 'idle' | 'charging' | 'swinging' | 'recovering';
 
