@@ -1,0 +1,422 @@
+import { Color, Vector3 } from 'three';
+import { Stage } from './render/stage';
+import { createGlassMaterial, createVoxelMaterial } from './render/voxelMaterial';
+import { FIXED_DT, Physics, RAPIER } from './sim/physics';
+import { StaticWorld, WORLD_ORIGIN } from './sim/world';
+import { Destruction } from './sim/destruction';
+import { buildLot, SHED, SPAWN } from './level/lot';
+import { buildScenery } from './level/scenery';
+import { Debris, Dust, gridSolidTester } from './fx/particles';
+import { Audio } from './fx/audio';
+import { Player } from './player/player';
+import { Hammer } from './player/hammer';
+import { JobTracker, SHED_JOB, type JobResult } from './game/job';
+import { HP_PER_HIT, Tag, matColor, matDef } from './voxel/materials';
+import { VOXEL } from './voxel/grid';
+import { Hud } from './ui/hud';
+
+const REACH = 2.4;
+const params = new URLSearchParams(location.search);
+
+type Mode = 'loading' | 'briefing' | 'playing' | 'paused' | 'done';
+
+class Game {
+  stage: Stage;
+  physics!: Physics;
+  world!: StaticWorld;
+  destruction!: Destruction;
+  debris!: Debris;
+  dust!: Dust;
+  audio = new Audio();
+  player!: Player;
+  hammer!: Hammer;
+  job = new JobTracker(SHED_JOB);
+  hud = new Hud();
+  mode: Mode = 'loading';
+  elapsed = 0;
+  private acc = 0;
+  private last = performance.now();
+  private demolishedCache = 0;
+  private demolishedTimer = 0;
+  private frameTimes: number[] = [];
+  private qualityChecked = false;
+  private playTime = 0;
+  private lastCarToast = 0;
+  private pendingCarCost = 0;
+  private pendingFenceCost = 0;
+  private hurtCooldown = 0;
+  /** Worst frame (ms) since the last reset; used by the collapse test. */
+  worstFrame = 0;
+  physicsMs = 0;
+  /** Worst CPU time spent in one simulation step since the last reset. */
+  worstSim = 0;
+  simMs = 0;
+
+  constructor() {
+    this.stage = new Stage(document.getElementById('app')!);
+  }
+
+  async init(): Promise<void> {
+    this.physics = await Physics.create();
+    const opaque = createVoxelMaterial();
+    const glass = createGlassMaterial();
+    const scene = this.stage.scene;
+
+    this.world = new StaticWorld(this.physics, opaque, glass);
+    buildLot(this.world.grid);
+    this.world.buildAll();
+    scene.add(this.world.group);
+    scene.add(buildScenery(opaque));
+
+    this.debris = new Debris(scene, gridSolidTester(this.world.grid, WORLD_ORIGIN, VOXEL));
+    this.dust = new Dust(scene);
+
+    this.destruction = new Destruction(this.physics, this.world, scene, opaque, glass, {
+      onBreak: (mat, _tag, pos, cause) => {
+        if (cause !== 'hammer' && Math.random() < 0.35) this.dust.puff(pos, matColor(mat), 1, 0.1, 0.35);
+      },
+      onProtectedLost: (mat, tag, _pos) => {
+        const cost = matDef(mat).cost;
+        this.job.charge(tag, cost);
+        if (tag === Tag.Car) {
+          this.pendingCarCost += cost;
+          this.audio.carAlarm();
+        } else this.pendingFenceCost += cost;
+        this.hud.flashDamage();
+      },
+      onImpact: (pos, impulse, mat, hitTag) => {
+        this.audio.impact(matDef(mat || 1).sound, impulse);
+        if (impulse > 120) this.dust.puff(pos, matColor(mat || 1), Math.min(8, 1 + Math.floor(impulse / 150)), 0.5, 0.8);
+        const d = pos.distanceTo(this.stage.camera.position);
+        this.player.shake = Math.min(1, this.player.shake + Math.min(0.6, impulse / 3000) / Math.max(1, d * 0.4));
+        if (hitTag === Tag.Car && impulse > 60) this.audio.carAlarm();
+      },
+      onCreak: () => this.audio.creak(),
+    });
+    this.destruction.countTargets();
+    this.destruction.spawnDebris = (p, m, v) => this.debris.spawn(p, m, v);
+
+    scene.add(this.stage.camera);
+    this.player = new Player(this.physics, this.stage.camera, SPAWN);
+    this.hammer = new Hammer(this.stage.camera);
+    this.hammer.onStrike = (power) => this.strike(power);
+    this.hammer.onSwing = () => this.audio.swing();
+
+    this.bindInput();
+    this.mode = 'briefing';
+    this.hud.ready();
+    // Settle physics once so the first frame isn't a hitch.
+    this.physics.world.step(this.physics.events);
+    this.player.update(0, false);
+    if (params.has('test')) this.startPlaying(false);
+  }
+
+  private bindInput(): void {
+    const canvas = this.stage.renderer.domElement;
+    document.getElementById('start-btn')!.addEventListener('click', () => this.startPlaying(true));
+    document.getElementById('resume-btn')!.addEventListener('click', () => this.resume());
+    document.getElementById('finish-btn')!.addEventListener('click', () => this.finish());
+    document.getElementById('retry-btn')!.addEventListener('click', () => location.reload());
+    canvas.addEventListener('click', () => {
+      if (this.mode === 'playing' && document.pointerLockElement !== canvas) void canvas.requestPointerLock();
+    });
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement !== canvas && this.mode === 'playing' && !params.has('test')) this.pause();
+    });
+    document.addEventListener('mousemove', (e) => {
+      if (this.mode === 'playing' && document.pointerLockElement === canvas) this.player.look(e.movementX, e.movementY);
+    });
+    document.addEventListener('mousedown', (e) => {
+      if (this.mode === 'playing' && e.button === 0 && document.pointerLockElement === canvas) this.hammer.press();
+    });
+    document.addEventListener('mouseup', (e) => {
+      if (this.mode === 'playing' && e.button === 0) this.hammer.release();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'F3') {
+        e.preventDefault();
+        this.hud.toggleStats();
+      }
+      if (e.code === 'KeyG' && this.mode === 'playing') {
+        this.stage.setQuality(this.stage.quality === 'high' ? 'low' : 'high');
+        this.hud.toast(`Graphics: ${this.stage.quality}`, 'info');
+      }
+      if (e.code === 'Enter' && this.mode === 'playing') this.finish();
+      if (e.code === 'KeyC' && e.shiftKey && this.mode === 'playing') void this.collapseTest();
+    });
+  }
+
+  startPlaying(lock: boolean): void {
+    this.audio.start();
+    this.mode = 'playing';
+    this.hud.showPlaying();
+    if (lock) void this.stage.renderer.domElement.requestPointerLock();
+  }
+
+  pause(): void {
+    this.mode = 'paused';
+    this.hammer.release();
+    this.hud.showPaused();
+  }
+
+  resume(): void {
+    this.mode = 'playing';
+    this.hud.showPlaying();
+    void this.stage.renderer.domElement.requestPointerLock();
+  }
+
+  finish(): JobResult {
+    const result = this.job.grade(this.destruction.demolishedFraction(), this.elapsed);
+    this.mode = 'done';
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.hud.showResults(result);
+    this.audio.cash();
+    return result;
+  }
+
+  /** The hammer reaches the bottom of its swing. Returns true if it hit something solid. */
+  private strike(power: number): boolean {
+    const cam = this.stage.camera;
+    const dir = new Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    const origin = cam.position.clone();
+    const ray = new RAPIER.Ray(origin, dir);
+    const hit = this.physics.world.castRayAndGetNormal(ray, REACH, true, undefined, undefined, this.player.collider);
+    if (!hit) {
+      this.audio.miss();
+      return false;
+    }
+    const point = origin.clone().addScaledVector(dir, hit.timeOfImpact);
+    const inside = point.clone().addScaledVector(dir, VOXEL * 0.4);
+    const owner = this.physics.ownerOf(hit.collider);
+    if (!owner || owner.kind === 'ground' || owner.kind === 'player') {
+      this.audio.hammer('stone', power * 0.5, false);
+      this.dust.puff(point, new Color(0x8a7a60), 2, 0.1, 0.4);
+      this.hammer.freeze(0.03);
+      return true;
+    }
+    const mat = this.voxelMaterialAt(owner, inside);
+    const radius = 0.14 + 0.1 * power;
+    const amount = HP_PER_HIT * 2.4 * power;
+    const broke = this.destruction.damageCollider(hit.collider, inside, radius, amount, 'hammer');
+    if (owner.kind === 'piece') {
+      const imp = dir.clone().multiplyScalar(30 * power);
+      owner.piece.body.applyImpulseAtPoint(imp, point, true);
+    }
+    const kind = matDef(mat || 1).sound;
+    this.audio.hammer(kind, power, broke > 0);
+    const out = point.clone().addScaledVector(dir, -0.05);
+    this.dust.puff(out, matColor(mat || 1), broke ? 3 : 1, 0.08, broke ? 0.45 : 0.25);
+    if (broke) {
+      const back = dir.clone().multiplyScalar(-1.2);
+      for (let i = 0; i < Math.min(3, broke); i++) this.debris.spawn(out, mat || 1, back, 2.2);
+    }
+    this.hammer.freeze(broke ? 0.04 : 0.06);
+    this.player.shake = Math.min(1, this.player.shake + 0.18 + power * 0.15);
+    return true;
+  }
+
+  private voxelMaterialAt(owner: NonNullable<ReturnType<Physics['ownerOf']>>, p: Vector3): number {
+    if (owner.kind === 'world') {
+      const [x, y, z] = this.world.cellAt(p);
+      return this.world.grid.get(x, y, z);
+    }
+    if (owner.kind === 'piece') {
+      const local = p.clone().applyMatrix4(owner.piece.matrix().invert());
+      return owner.piece.grid.get(Math.floor(local.x / VOXEL), Math.floor(local.y / VOXEL), Math.floor(local.z / VOXEL));
+    }
+    return 0;
+  }
+
+  /** Falling pieces knock the player aside; resting ones gently push them out. */
+  private checkPlayerHits(): void {
+    const w = this.physics.world;
+    const pp = this.player.position();
+    w.contactPairsWith(this.player.collider, (other) => {
+      const o = this.physics.ownerOf(other);
+      if (o?.kind !== 'piece') return;
+      const v = o.piece.body.linvel();
+      const speed = Math.hypot(v.x, v.y, v.z);
+      const c = o.piece.body.worldCom();
+      const away = new Vector3(pp.x - c.x, 0, pp.z - c.z);
+      if (away.lengthSq() < 1e-4) away.set(1, 0, 0);
+      away.normalize();
+      if (speed > 1.2 && o.piece.mass > 10 && this.hurtCooldown <= 0) {
+        // Hit by something falling: knocked aside.
+        this.player.knockback(away, Math.min(9, 2 + speed * 1.5));
+        this.hud.hurt();
+        this.hurtCooldown = 0.5;
+      } else {
+        // Overlapping something slow: ease out of it.
+        this.player.knockback(away, 0.25);
+      }
+    });
+  }
+
+  frame = (): void => {
+    const now = performance.now();
+    const dtReal = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    this.step(dtReal);
+    this.stage.render();
+    const ft = performance.now() - now;
+    this.trackFrame(dtReal * 1000, ft);
+    requestAnimationFrame(this.frame);
+  };
+
+  /** Test hook: run the simulation for `seconds` without rendering. Returns worst step ms. */
+  advance(seconds: number): number {
+    let worst = 0;
+    for (let t = 0; t < seconds; t += FIXED_DT) {
+      const t0 = performance.now();
+      this.step(FIXED_DT);
+      worst = Math.max(worst, performance.now() - t0);
+    }
+    return worst;
+  }
+
+  /** Advance the simulation by `dt` seconds. */
+  step(dt: number): void {
+    const t0 = performance.now();
+    const active = this.mode === 'playing';
+    if (active) {
+      this.elapsed += dt;
+      this.playTime += dt;
+      if (this.elapsed >= SHED_JOB.timeLimit) {
+        this.finish();
+        return;
+      }
+    }
+    if (this.mode !== 'paused' && this.mode !== 'loading') {
+      this.hurtCooldown -= dt;
+      this.player.update(dt, active);
+      this.hammer.update(dt);
+      this.acc += dt;
+      let steps = 0;
+      const tp = performance.now();
+      while (this.acc >= FIXED_DT && steps < 3) {
+        this.physics.world.step(this.physics.events);
+        this.destruction.processImpacts();
+        this.checkPlayerHits();
+        this.acc -= FIXED_DT;
+        steps++;
+      }
+      if (steps === 3) this.acc = 0;
+      this.physicsMs = performance.now() - tp;
+      this.destruction.update(dt);
+      this.debris.update(dt);
+      this.dust.update(dt);
+    }
+    // HUD
+    this.demolishedTimer -= dt;
+    if (this.demolishedTimer <= 0) {
+      this.demolishedTimer = 0.25;
+      this.demolishedCache = this.destruction.demolishedFraction();
+    }
+    const now = performance.now();
+    if (this.pendingCarCost && now - this.lastCarToast > 400) {
+      this.hud.toast(`Car damaged −$${this.pendingCarCost}`);
+      this.pendingCarCost = 0;
+      this.lastCarToast = now;
+    }
+    if (this.pendingFenceCost && now - this.lastCarToast > 400) {
+      this.hud.toast(`Fence damaged −$${this.pendingFenceCost}`);
+      this.pendingFenceCost = 0;
+      this.lastCarToast = now;
+    }
+    this.hud.update({
+      timeLeft: Math.max(0, SHED_JOB.timeLimit - this.elapsed),
+      demolished: this.demolishedCache,
+      damage: this.job.damageTotal,
+      charge: this.hammer.chargeFraction,
+    });
+    this.simMs = performance.now() - t0;
+    this.worstSim = Math.max(this.worstSim, this.simMs);
+  }
+
+  private trackFrame(frameMs: number, workMs: number): void {
+    this.worstFrame = Math.max(this.worstFrame, frameMs);
+    this.frameTimes.push(frameMs);
+    if (this.frameTimes.length > 120) this.frameTimes.shift();
+    // Drop to low graphics automatically if the first few seconds run slow.
+    if (this.mode === 'playing' && !this.qualityChecked && this.playTime > 4) {
+      this.qualityChecked = true;
+      const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
+      if (avg > 26 && this.stage.quality === 'high') {
+        this.stage.setQuality('low');
+        this.hud.toast('Switched to low graphics for smoother play (G to toggle)', 'info');
+      }
+    }
+    if (this.hud.statsVisible) {
+      const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
+      const info = this.stage.renderer.info.render;
+      const t = this.destruction.timings;
+      this.hud.setStats(
+        [
+          `fps        ${(1000 / avg).toFixed(0)}`,
+          `frame      ${avg.toFixed(1)} ms (cpu ${workMs.toFixed(1)})`,
+          `sim        ${this.simMs.toFixed(1)} ms (physics ${this.physicsMs.toFixed(1)})`,
+          `  break    islands ${t.islands.toFixed(1)}  loads ${t.loads.toFixed(1)}  split ${t.split.toFixed(1)}  world ${t.world.toFixed(1)}`,
+          `worst      ${this.worstFrame.toFixed(1)} ms (sim ${this.worstSim.toFixed(1)})`,
+          `pieces     ${this.destruction.pieces.length}`,
+          `debris     ${this.debris.live}`,
+          `draws      ${info.calls}  tris ${(info.triangles / 1000).toFixed(0)}k`,
+          `quality    ${this.stage.quality}  (G)`,
+          `Shift+C    collapse test`,
+        ].join('\n'),
+      );
+    }
+  }
+
+  /**
+   * Scripted collapse for performance testing: cut the shed's wall bottoms on every side
+   * but the far one so it racks over onto the car, and report the worst frame over the
+   * next 6 seconds.
+   */
+  async collapseTest(): Promise<{ worst: number; avg: number; worstSim: number }> {
+    this.hud.toast('Collapse test running…', 'info');
+    this.cutShedBase('north');
+    this.worstFrame = 0;
+    this.worstSim = 0;
+    const samples: number[] = [];
+    const start = performance.now();
+    await new Promise<void>((resolve) => {
+      const tick = () => {
+        samples.push(this.frameTimes[this.frameTimes.length - 1] ?? 16);
+        if (performance.now() - start > 6000) resolve();
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
+    const result = { worst: this.worstFrame, avg, worstSim: this.worstSim };
+    this.hud.toast(`Collapse test: avg ${avg.toFixed(1)} ms, worst ${this.worstFrame.toFixed(1)} ms`, 'info');
+    console.log('[collapse-test]', JSON.stringify(result));
+    return result;
+  }
+
+  /**
+   * Knock out the bottom 40 cm of the shed's walls, keeping one side: 'south' keeps the
+   * wall facing the car (shed tips away), 'north' keeps the far wall (shed tips onto the car).
+   */
+  cutShedBase(keep: 'south' | 'north' = 'south'): void {
+    const g = this.world.grid;
+    const za = keep === 'south' ? SHED.z0 : SHED.z0 + 2;
+    const zb = keep === 'south' ? SHED.z1 - 2 : SHED.z1;
+    for (let y = 1; y <= 4; y++) {
+      for (let z = za; z < zb; z++) {
+        for (let x = SHED.x0; x < SHED.x1; x++) {
+          const i = g.idx(x, y, z);
+          if (g.tag[i] === Tag.Target) {
+            const p = this.world.cellCenter(x, y, z);
+            this.destruction.damageWorld(p, 0.06, 255, 'hammer');
+          }
+        }
+      }
+    }
+  }
+}
+
+const game = new Game();
+// Exposed for debugging and automated tests (see README).
+(window as unknown as { __wd: Game }).__wd = game;
+game.init().then(() => requestAnimationFrame(game.frame));

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Wrecking Day</title>
+    <link rel="stylesheet" href="./src/ui/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="hud" class="hidden">
+      <div id="crosshair"><div id="charge"></div></div>
+      <div id="topbar">
+        <div class="stat"><span class="label">Time</span><span id="timer">5:00</span></div>
+        <div class="stat"><span class="label">Shed down</span><span id="demolished">0%</span></div>
+        <div class="stat" id="damage-stat"><span class="label">Damage</span><span id="damage">$0</span></div>
+      </div>
+      <div id="toasts"></div>
+      <div id="hint">Hold <b>mouse</b> to wind up, release to swing &middot; <b>WASD</b> move &middot; <b>Shift</b> run &middot; <b>Enter</b> finish job &middot; <b>F3</b> stats</div>
+      <div id="stats" class="hidden"></div>
+      <div id="hurt"></div>
+    </div>
+
+    <div id="start" class="panel-wrap">
+      <div class="panel">
+        <div class="eyebrow">Wrecking Day &middot; Job #001</div>
+        <h1>Old garden shed</h1>
+        <p class="lead">Tear down the shed. Leave the fence and the customer's car alone.</p>
+        <table class="terms">
+          <tr><td>Fee</td><td>$1,200</td></tr>
+          <tr><td>Supplies (sledgehammer)</td><td>&minus;$40</td></tr>
+          <tr><td>Time limit</td><td>5:00</td></tr>
+          <tr><td>Hazards</td><td>Picket fence 2 m behind &middot; parked car 1.5 m to the side</td></tr>
+        </table>
+        <p class="tip">Tip: knock out the posts and wall bottoms and let the roof come down. Watch which way it falls.</p>
+        <button id="start-btn" disabled>Loading&hellip;</button>
+      </div>
+    </div>
+
+    <div id="paused" class="panel-wrap hidden">
+      <div class="panel small">
+        <h2>Paused</h2>
+        <button id="resume-btn">Resume</button>
+        <button id="finish-btn" class="secondary">Finish job now</button>
+      </div>
+    </div>
+
+    <div id="results" class="panel-wrap hidden">
+      <div class="panel">
+        <div class="eyebrow">Job complete</div>
+        <div id="grade-row">
+          <div id="grade-letter">B</div>
+          <div id="grade-score"></div>
+        </div>
+        <table class="terms" id="grade-table"></table>
+        <h3>Bill</h3>
+        <table class="terms" id="bill-table"></table>
+        <button id="retry-btn">Try again</button>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
