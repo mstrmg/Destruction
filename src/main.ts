@@ -10,6 +10,7 @@ import { Debris, Dust, gridSolidTester } from './fx/particles';
 import { Audio } from './fx/audio';
 import { Player } from './player/player';
 import { Hammer } from './player/hammer';
+import { TouchControls, isTouchDevice } from './ui/touch';
 import { JobTracker, SHED_JOB, type JobResult } from './game/job';
 import { HP_PER_HIT, Tag, matColor, matDef } from './voxel/materials';
 import { VOXEL } from './voxel/grid';
@@ -30,6 +31,9 @@ class Game {
   audio = new Audio();
   player!: Player;
   hammer!: Hammer;
+  /** Phone/tablet play: on-screen controls instead of mouse and pointer lock. */
+  readonly touch = isTouchDevice() || params.has('touch');
+  private touchUi?: TouchControls;
   job = new JobTracker(SHED_JOB);
   hud = new Hud();
   mode: Mode = 'loading';
@@ -98,17 +102,53 @@ class Game {
 
     scene.add(this.stage.camera);
     this.player = new Player(this.physics, this.stage.camera, SPAWN);
-    this.hammer = new Hammer(this.stage.camera);
+    this.hammer = new Hammer(document.getElementById('hud')!);
     this.hammer.onStrike = (power) => this.strike(power);
     this.hammer.onSwing = () => this.audio.swing();
 
     this.bindInput();
+    if (this.touch) this.setupTouch();
     this.mode = 'briefing';
     this.hud.ready();
     // Settle physics once so the first frame isn't a hitch.
     this.physics.world.step(this.physics.events);
     this.player.update(0, false);
     if (params.has('test')) this.startPlaying(false);
+  }
+
+  private setupTouch(): void {
+    document.body.classList.add('touch');
+    // Phones get the lighter render path from the start.
+    this.stage.setQuality('low');
+    this.touchUi = new TouchControls({
+      move: (x, y) => {
+        this.player.stick.x = x;
+        this.player.stick.y = y;
+      },
+      look: (dx, dy) => {
+        if (this.mode === 'playing') this.player.look(dx, dy);
+      },
+      swingDown: () => {
+        if (this.mode === 'playing') this.hammer.press();
+      },
+      swingUp: () => this.hammer.release(),
+      jump: () => {
+        if (this.mode === 'playing') this.player.touchJump = true;
+      },
+      pause: () => {
+        if (this.mode === 'playing') this.pause();
+      },
+    });
+  }
+
+  /** Fullscreen and landscape where the browser allows it (must run inside a tap). */
+  private goFullscreen(): void {
+    if (!this.touch) return;
+    const el = document.documentElement;
+    const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+    el.requestFullscreen?.({ navigationUI: 'hide' })
+      .then(() => orientation.lock?.('landscape'))
+      .catch(() => {});
   }
 
   private bindInput(): void {
@@ -118,10 +158,10 @@ class Game {
     document.getElementById('finish-btn')!.addEventListener('click', () => this.finish());
     document.getElementById('retry-btn')!.addEventListener('click', () => location.reload());
     canvas.addEventListener('click', () => {
-      if (this.mode === 'playing' && document.pointerLockElement !== canvas) void canvas.requestPointerLock();
+      if (this.mode === 'playing' && !this.touch && document.pointerLockElement !== canvas) void canvas.requestPointerLock();
     });
     document.addEventListener('pointerlockchange', () => {
-      if (document.pointerLockElement !== canvas && this.mode === 'playing' && !params.has('test')) this.pause();
+      if (document.pointerLockElement !== canvas && this.mode === 'playing' && !this.touch && !params.has('test')) this.pause();
     });
     document.addEventListener('mousemove', (e) => {
       if (this.mode === 'playing' && document.pointerLockElement === canvas) this.player.look(e.movementX, e.movementY);
@@ -150,25 +190,38 @@ class Game {
     this.audio.start();
     this.mode = 'playing';
     this.hud.showPlaying();
-    if (lock) void this.stage.renderer.domElement.requestPointerLock();
+    this.touchUi?.show(true);
+    if (this.touch) this.goFullscreen();
+    else if (lock) this.lockPointer();
+  }
+
+  private lockPointer(): void {
+    try {
+      void this.stage.renderer.domElement.requestPointerLock()?.catch?.(() => {});
+    } catch {
+      /* refused, e.g. inside a sandboxed frame; clicking the view retries */
+    }
   }
 
   pause(): void {
     this.mode = 'paused';
     this.hammer.release();
+    this.touchUi?.show(false);
     this.hud.showPaused();
   }
 
   resume(): void {
     this.mode = 'playing';
     this.hud.showPlaying();
-    void this.stage.renderer.domElement.requestPointerLock();
+    this.touchUi?.show(true);
+    if (!this.touch) this.lockPointer();
   }
 
   finish(): JobResult {
     const result = this.job.grade(this.destruction.demolishedFraction(), this.elapsed);
     this.mode = 'done';
     if (document.pointerLockElement) document.exitPointerLock();
+    this.touchUi?.show(false);
     this.hud.showResults(result);
     this.audio.cash();
     return result;
@@ -289,6 +342,7 @@ class Game {
     if (this.mode !== 'paused' && this.mode !== 'loading') {
       this.hurtCooldown -= dt;
       this.player.update(dt, active);
+      this.hammer.sprite.setBob(this.player.bob, this.player.bobAmount);
       this.hammer.update(dt);
       this.acc += dt;
       let steps = 0;
@@ -416,7 +470,17 @@ class Game {
   }
 }
 
-const game = new Game();
-// Exposed for debugging and automated tests (see README).
-(window as unknown as { __wd: Game }).__wd = game;
-game.init().then(() => requestAnimationFrame(game.frame));
+function failed(err: unknown): void {
+  console.error(err);
+  const b = document.getElementById('start-btn') as HTMLButtonElement;
+  b.textContent = 'Could not start: this browser blocked 3D graphics or WebAssembly';
+}
+
+try {
+  const game = new Game();
+  // Exposed for debugging and automated tests (see README).
+  (window as unknown as { __wd: Game }).__wd = game;
+  game.init().then(() => requestAnimationFrame(game.frame), failed);
+} catch (err) {
+  failed(err);
+}

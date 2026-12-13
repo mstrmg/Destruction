@@ -16,7 +16,8 @@ npm run dev
 ```
 
 Open the address it prints (usually http://localhost:5173) in Chrome, Edge or Firefox
-on a desktop or laptop.
+on a desktop or laptop. To try it on an Android phone on the same Wi-Fi, run
+`npm run dev -- --host` and open the network address it prints in Chrome on the phone.
 
 `npm run build` writes a static copy to `dist/` that any static web host can serve.
 
@@ -35,6 +36,15 @@ on a desktop or laptop.
 | F3 | Performance stats |
 | Shift + C | Scripted collapse test (drops the shed on the car and reports frame times) |
 
+On phones and tablets the game switches to touch controls by itself (force them on a
+desktop with `?touch`): drag on the left half to move (push the stick all the way to run),
+drag on the right half to look, hold **SWING** to wind up and let go to hit (you can drag
+the button to aim while holding it), **JUMP** to jump, and the pause button top left.
+Phones start on low graphics.
+
+The sledgehammer and gloves are a flat pixel-art sprite drawn on a 2D canvas over the view
+(`src/player/hammerSprite.ts`), like an old sprite shooter, rather than a 3D model.
+
 ### The job
 
 - Fee $1,200, supplies $40, 5 minute limit.
@@ -51,7 +61,7 @@ on a desktop or laptop.
 | `src/sim` | Rapier physics wrapper, the static world, falling `Piece`s, and `Destruction` (damage, support checks, collapses, impacts) |
 | `src/render` | Renderer, sky, sun and shadows, image-based lighting, post-processing (GTAO ambient occlusion, bloom), the per-voxel PBR material |
 | `src/level` | The shed, fence and car (built in code), plus background trees and hedge |
-| `src/player` | First-person controller and the sledgehammer |
+| `src/player` | First-person controller, the sledgehammer swing and its 2D sprite |
 | `src/game` | Job, damage billing and grading |
 | `src/fx` | Debris, dust, synthesised sound |
 | `src/ui` | HUD, briefing, results screen |

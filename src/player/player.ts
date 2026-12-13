@@ -22,7 +22,13 @@ export class Player {
   private knock = new Vector3();
   private keys = new Set<string>();
   grounded = false;
-  private bob = 0;
+  /** Walk-cycle phase (radians) and 0..1 strength, for the head bob and the tool sprite. */
+  bob = 0;
+  bobAmount = 0;
+  /** Analog move from touch controls: x strafe right, y forward, each -1..1. */
+  readonly stick = { x: 0, y: 0 };
+  /** Touch buttons. */
+  touchJump = false;
   /** Camera shake amount, decays over time. */
   shake = 0;
   private euler = new Euler(0, 0, 0, 'YXZ');
@@ -80,8 +86,17 @@ export class Player {
       if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) wish.sub(right);
     }
     if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(this.keys.has('ShiftLeft') ? RUN : WALK);
+    else if (enabled) {
+      // Touch stick: speed follows how far it is pushed; full tilt runs.
+      const mag = Math.min(1, Math.hypot(this.stick.x, this.stick.y));
+      if (mag > 0.08) {
+        wish.addScaledVector(forward, this.stick.y).addScaledVector(right, this.stick.x).normalize();
+        wish.multiplyScalar(mag > 0.92 ? RUN : WALK * mag);
+      }
+    }
 
-    if (this.grounded && enabled && this.keys.has('Space')) this.vy = JUMP;
+    if (this.grounded && enabled && (this.keys.has('Space') || this.touchJump)) this.vy = JUMP;
+    this.touchJump = false;
     this.vy -= GRAVITY * dt;
     const move = wish.multiplyScalar(dt).addScaledVector(this.knock, dt);
     move.y = this.vy * dt;
@@ -107,7 +122,9 @@ export class Player {
     // Camera: eye position with a little head bob and impact shake.
     const speed = Math.hypot(m.x, m.z) / Math.max(dt, 1e-4);
     if (this.grounded && speed > 0.5) this.bob += dt * speed * 2.4;
-    const bobY = Math.sin(this.bob) * 0.03 * Math.min(1, speed / WALK);
+    const target = this.grounded ? Math.min(1, speed / WALK) : 0;
+    this.bobAmount += (target - this.bobAmount) * Math.min(1, dt * 8);
+    const bobY = Math.sin(this.bob) * 0.03 * this.bobAmount;
     this.shake = Math.max(0, this.shake - dt * 2.5);
     const s = this.shake * this.shake * 0.06;
     this.camera.position.set(

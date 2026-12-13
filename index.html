@@ -2,8 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#111111" />
     <title>Wrecking Day</title>
+    <meta name="claude:search" content="A first-person voxel demolition game. You knock down a garden shed with a sledgehammer without damaging the fence or the parked car, then get graded and paid. Blocky voxels with realistic lighting, and a flat pixel-art hammer drawn over the view like a classic sprite shooter. Works with mouse and keyboard or touch controls on phones." />
     <link rel="stylesheet" href="./src/ui/style.css" />
   </head>
   <body>
@@ -17,7 +20,8 @@
         <div class="stat" id="damage-stat"><span class="label">Damage</span><span id="damage">$0</span></div>
       </div>
       <div id="toasts"></div>
-      <div id="hint">Hold <b>mouse</b> to wind up, release to swing &middot; <b>WASD</b> move &middot; <b>Shift</b> run &middot; <b>Enter</b> finish job &middot; <b>F3</b> stats</div>
+      <div id="hint" class="mouse-only">Hold <b>mouse</b> to wind up, release to swing &middot; <b>WASD</b> move &middot; <b>Shift</b> run &middot; <b>Enter</b> finish job &middot; <b>F3</b> stats</div>
+      <div id="hint-touch" class="touch-only">Left thumb: move &middot; drag right side: look &middot; hold <b>SWING</b> to wind up, let go to hit</div>
       <div id="stats" class="hidden"></div>
       <div id="hurt"></div>
     </div>
@@ -34,6 +38,7 @@
           <tr><td>Hazards</td><td>Picket fence 2 m behind &middot; parked car 1.5 m to the side</td></tr>
         </table>
         <p class="tip">Tip: knock out the posts and wall bottoms and let the roof come down. Watch which way it falls.</p>
+        <p class="tip touch-only rotate-tip">Best played with your phone sideways.</p>
         <button id="start-btn" disabled>Loading&hellip;</button>
       </div>
     </div>
