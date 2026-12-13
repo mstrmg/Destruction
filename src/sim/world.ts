@@ -11,9 +11,6 @@ export const CHUNK = 16;
 /** World-space position of cell (0,0,0)'s min corner. The lot is centred on the origin. */
 export const WORLD_ORIGIN = new Vector3(-(WORLD_X * VOXEL) / 2, 0, -(WORLD_Z * VOXEL) / 2);
 
-const CX = Math.ceil(WORLD_X / CHUNK);
-const CY = Math.ceil(WORLD_Y / CHUNK);
-const CZ = Math.ceil(WORLD_Z / CHUNK);
 
 interface ChunkState {
   opaque: Mesh | null;
@@ -26,8 +23,15 @@ interface ChunkState {
  * break free leave this grid and become `Piece`s.
  */
 export class StaticWorld {
-  readonly grid = new VoxelGrid(WORLD_X, WORLD_Y, WORLD_Z);
+  readonly grid: VoxelGrid;
   readonly group = new Group();
+  /** World-space position of this site's cell (0,0,0) min corner. Its y is always 0 (ground). */
+  readonly origin: Vector3;
+  /** Set by the site's Destruction. */
+  destruction: import('./destruction').Destruction | null = null;
+  private CX: number;
+  private CY: number;
+  private CZ: number;
   private chunks: ChunkState[] = [];
   private meshDirty = new Set<number>();
   private colliderDirty = new Set<number>();
@@ -36,13 +40,21 @@ export class StaticWorld {
     private physics: Physics,
     private opaqueMat: MeshPhysicalMaterial,
     private glassMat: MeshPhysicalMaterial,
+    size: { x: number; y: number; z: number } = { x: WORLD_X, y: WORLD_Y, z: WORLD_Z },
+    origin: Vector3 = WORLD_ORIGIN,
+    readonly name = 'site',
   ) {
-    for (let i = 0; i < CX * CY * CZ; i++) this.chunks.push({ opaque: null, glass: null, colliders: [] });
-    this.group.position.copy(WORLD_ORIGIN);
+    this.grid = new VoxelGrid(size.x, size.y, size.z);
+    this.origin = origin.clone();
+    this.CX = Math.ceil(size.x / CHUNK);
+    this.CY = Math.ceil(size.y / CHUNK);
+    this.CZ = Math.ceil(size.z / CHUNK);
+    for (let i = 0; i < this.CX * this.CY * this.CZ; i++) this.chunks.push({ opaque: null, glass: null, colliders: [] });
+    this.group.position.copy(this.origin);
   }
 
   chunkIndex(cx: number, cy: number, cz: number): number {
-    return cx + CX * (cy + CY * cz);
+    return cx + this.CX * (cy + this.CY * cz);
   }
 
   /** Mark the cell's chunk (and neighbours when on a border, for culling and AO) as needing a rebuild. */
@@ -57,17 +69,17 @@ export class StaticWorld {
       ly = y - cy * CHUNK,
       lz = z - cz * CHUNK;
     if (lx === 0 && cx > 0) this.meshDirty.add(this.chunkIndex(cx - 1, cy, cz));
-    if (lx === CHUNK - 1 && cx < CX - 1) this.meshDirty.add(this.chunkIndex(cx + 1, cy, cz));
+    if (lx === CHUNK - 1 && cx < this.CX - 1) this.meshDirty.add(this.chunkIndex(cx + 1, cy, cz));
     if (ly === 0 && cy > 0) this.meshDirty.add(this.chunkIndex(cx, cy - 1, cz));
-    if (ly === CHUNK - 1 && cy < CY - 1) this.meshDirty.add(this.chunkIndex(cx, cy + 1, cz));
+    if (ly === CHUNK - 1 && cy < this.CY - 1) this.meshDirty.add(this.chunkIndex(cx, cy + 1, cz));
     if (lz === 0 && cz > 0) this.meshDirty.add(this.chunkIndex(cx, cy, cz - 1));
-    if (lz === CHUNK - 1 && cz < CZ - 1) this.meshDirty.add(this.chunkIndex(cx, cy, cz + 1));
+    if (lz === CHUNK - 1 && cz < this.CZ - 1) this.meshDirty.add(this.chunkIndex(cx, cy, cz + 1));
   }
 
   buildAll(): void {
-    for (let cz = 0; cz < CZ; cz++)
-      for (let cy = 0; cy < CY; cy++)
-        for (let cx = 0; cx < CX; cx++) {
+    for (let cz = 0; cz < this.CZ; cz++)
+      for (let cy = 0; cy < this.CY; cy++)
+        for (let cx = 0; cx < this.CX; cx++) {
           const ci = this.chunkIndex(cx, cy, cz);
           this.rebuildMesh(ci);
           this.rebuildColliders(ci);
@@ -93,14 +105,14 @@ export class StaticWorld {
   }
 
   private bounds(ci: number): [number, number, number, number, number, number] {
-    const cx = ci % CX;
-    const t = (ci - cx) / CX;
-    const cy = t % CY;
-    const cz = (t - cy) / CY;
+    const cx = ci % this.CX;
+    const t = (ci - cx) / this.CX;
+    const cy = t % this.CY;
+    const cz = (t - cy) / this.CY;
     const x0 = cx * CHUNK,
       y0 = cy * CHUNK,
       z0 = cz * CHUNK;
-    return [x0, y0, z0, Math.min(x0 + CHUNK, WORLD_X), Math.min(y0 + CHUNK, WORLD_Y), Math.min(z0 + CHUNK, WORLD_Z)];
+    return [x0, y0, z0, Math.min(x0 + CHUNK, this.grid.sx), Math.min(y0 + CHUNK, this.grid.sy), Math.min(z0 + CHUNK, this.grid.sz)];
   }
 
   private rebuildMesh(ci: number): void {
@@ -137,7 +149,7 @@ export class StaticWorld {
     st.colliders.length = 0;
     const [x0, y0, z0, x1, y1, z1] = this.bounds(ci);
     const boxes = greedyBoxes(this.grid, x0, y0, z0, x1, y1, z1, false);
-    const o = WORLD_ORIGIN;
+    const o = this.origin;
     for (const b of boxes) {
       const hx = ((b.x1 - b.x0) * VOXEL) / 2,
         hy = ((b.y1 - b.y0) * VOXEL) / 2,
@@ -146,7 +158,7 @@ export class StaticWorld {
         .setTranslation(o.x + b.x0 * VOXEL + hx, o.y + b.y0 * VOXEL + hy, o.z + b.z0 * VOXEL + hz)
         .setFriction(0.85);
       const c = this.physics.world.createCollider(desc, this.physics.fixedBody);
-      this.physics.owners.set(c.handle, { kind: 'world', chunk: ci });
+      this.physics.owners.set(c.handle, { kind: 'world', chunk: ci, world: this });
       st.colliders.push(c);
     }
   }
@@ -154,18 +166,32 @@ export class StaticWorld {
   /** World-space centre of a cell. */
   cellCenter(x: number, y: number, z: number, out = new Vector3()): Vector3 {
     return out.set(
-      WORLD_ORIGIN.x + (x + 0.5) * VOXEL,
-      WORLD_ORIGIN.y + (y + 0.5) * VOXEL,
-      WORLD_ORIGIN.z + (z + 0.5) * VOXEL,
+      this.origin.x + (x + 0.5) * VOXEL,
+      this.origin.y + (y + 0.5) * VOXEL,
+      this.origin.z + (z + 0.5) * VOXEL,
+    );
+  }
+
+  /** True if a world-space point lies inside this site's box. */
+  contains(p: { x: number; y: number; z: number }, margin = 0): boolean {
+    const o = this.origin;
+    const g = this.grid;
+    return (
+      p.x >= o.x - margin &&
+      p.z >= o.z - margin &&
+      p.y >= o.y - margin &&
+      p.x <= o.x + g.sx * VOXEL + margin &&
+      p.y <= o.y + g.sy * VOXEL + margin &&
+      p.z <= o.z + g.sz * VOXEL + margin
     );
   }
 
   /** Cell coordinates containing a world-space point. */
   cellAt(p: { x: number; y: number; z: number }): [number, number, number] {
     return [
-      Math.floor((p.x - WORLD_ORIGIN.x) / VOXEL),
-      Math.floor((p.y - WORLD_ORIGIN.y) / VOXEL),
-      Math.floor((p.z - WORLD_ORIGIN.z) / VOXEL),
+      Math.floor((p.x - this.origin.x) / VOXEL),
+      Math.floor((p.y - this.origin.y) / VOXEL),
+      Math.floor((p.z - this.origin.z) / VOXEL),
     ];
   }
 }

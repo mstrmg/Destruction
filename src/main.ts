@@ -2,11 +2,12 @@ import { Color, Vector3 } from 'three';
 import { Stage } from './render/stage';
 import { createGlassMaterial, createVoxelMaterial } from './render/voxelMaterial';
 import { FIXED_DT, Physics, RAPIER } from './sim/physics';
-import { StaticWorld, WORLD_ORIGIN } from './sim/world';
-import { Destruction } from './sim/destruction';
-import { buildLot, SHED, SPAWN } from './level/lot';
+import { StaticWorld } from './sim/world';
+import { Destruction, type DestructionListener } from './sim/destruction';
+import { SHED, SPAWN } from './level/lot';
+import { SITES } from './level/map';
 import { buildScenery } from './level/scenery';
-import { Debris, Dust, gridSolidTester } from './fx/particles';
+import { Debris, Dust } from './fx/particles';
 import { Audio } from './fx/audio';
 import { Player } from './player/player';
 import { Hammer } from './player/hammer';
@@ -31,6 +32,8 @@ class Game {
   audio = new Audio();
   player!: Player;
   hammer!: Hammer;
+  /** Every voxel site on the map; [0] is the shed lot. */
+  readonly sites: Destruction[] = [];
   /** Phone/tablet play: on-screen controls instead of mouse and pointer lock. */
   readonly touch = isTouchDevice() || params.has('touch');
   private touchUi?: TouchControls;
@@ -66,16 +69,9 @@ class Game {
     const glass = createGlassMaterial();
     const scene = this.stage.scene;
 
-    this.world = new StaticWorld(this.physics, opaque, glass);
-    buildLot(this.world.grid);
-    this.world.buildAll();
-    scene.add(this.world.group);
     scene.add(buildScenery(opaque));
-
-    this.debris = new Debris(scene, gridSolidTester(this.world.grid, WORLD_ORIGIN, VOXEL));
     this.dust = new Dust(scene);
-
-    this.destruction = new Destruction(this.physics, this.world, scene, opaque, glass, {
+    const listener: DestructionListener = {
       onBreak: (mat, _tag, pos, cause) => {
         if (cause !== 'hammer' && Math.random() < 0.35) this.dust.puff(pos, matColor(mat), 1, 0.1, 0.35);
       },
@@ -96,9 +92,29 @@ class Game {
         if (hitTag === Tag.Car && impulse > 60) this.audio.carAlarm();
       },
       onCreak: () => this.audio.creak(),
+    };
+    for (const spec of SITES) {
+      const world = new StaticWorld(this.physics, opaque, glass, spec.size, spec.origin, spec.name);
+      spec.build(world.grid);
+      world.buildAll();
+      scene.add(world.group);
+      const d = new Destruction(this.physics, world, scene, opaque, glass, listener);
+      d.countTargets();
+      d.spawnDebris = (p, m, v) => this.debris.spawn(p, m, v);
+      this.sites.push(d);
+    }
+    this.destruction = this.sites[0];
+    this.world = this.destruction.world;
+    this.debris = new Debris(scene, (x, y, z) => {
+      const p = { x, y, z };
+      for (const d of this.sites) {
+        const w = d.world;
+        if (!w.contains(p)) continue;
+        const [cx, cy, cz] = w.cellAt(p);
+        if (w.grid.get(cx, cy, cz)) return true;
+      }
+      return false;
     });
-    this.destruction.countTargets();
-    this.destruction.spawnDebris = (p, m, v) => this.debris.spawn(p, m, v);
 
     scene.add(this.stage.camera);
     this.player = new Player(this.physics, this.stage.camera, SPAWN);
@@ -270,8 +286,8 @@ class Game {
 
   private voxelMaterialAt(owner: NonNullable<ReturnType<Physics['ownerOf']>>, p: Vector3): number {
     if (owner.kind === 'world') {
-      const [x, y, z] = this.world.cellAt(p);
-      return this.world.grid.get(x, y, z);
+      const [x, y, z] = owner.world.cellAt(p);
+      return owner.world.grid.get(x, y, z);
     }
     if (owner.kind === 'piece') {
       const local = p.clone().applyMatrix4(owner.piece.matrix().invert());
@@ -356,7 +372,7 @@ class Game {
       }
       if (steps === 3) this.acc = 0;
       this.physicsMs = performance.now() - tp;
-      this.destruction.update(dt);
+      for (const d of this.sites) d.update(dt);
       this.debris.update(dt);
       this.dust.update(dt);
     }
@@ -411,7 +427,7 @@ class Game {
           `sim        ${this.simMs.toFixed(1)} ms (physics ${this.physicsMs.toFixed(1)})`,
           `  break    islands ${t.islands.toFixed(1)}  loads ${t.loads.toFixed(1)}  split ${t.split.toFixed(1)}  world ${t.world.toFixed(1)}`,
           `worst      ${this.worstFrame.toFixed(1)} ms (sim ${this.worstSim.toFixed(1)})`,
-          `pieces     ${this.destruction.pieces.length}`,
+          `pieces     ${this.sites.reduce((n, d) => n + d.pieces.length, 0)}`,
           `debris     ${this.debris.live}`,
           `draws      ${info.calls}  tris ${(info.triangles / 1000).toFixed(0)}k`,
           `quality    ${this.stage.quality}  (G)`,

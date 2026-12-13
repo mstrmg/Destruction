@@ -3,7 +3,7 @@ import { VOXEL, VoxelGrid, hash3 } from '../voxel/grid';
 import { Tag, isProtected, isTransparent, matDef } from '../voxel/materials';
 import { FIXED_DT, Physics, RAPIER } from './physics';
 import { Piece } from './piece';
-import { StaticWorld, WORLD_ORIGIN, WORLD_X, WORLD_Y, WORLD_Z } from './world';
+import { StaticWorld } from './world';
 
 export type Cause = 'hammer' | 'impact' | 'crack';
 
@@ -27,6 +27,29 @@ const MIN_IMPULSE = 12;
 const CRUSH_DAMAGE = 0.05;
 const MAX_PIECES = 160;
 
+/**
+ * Scratch arrays shared by every site (only one site works at a time), sized to the
+ * largest site. Generation counters live with them so stamps never collide.
+ */
+const S = {
+  stamp: new Uint32Array(0),
+  local: new Int32Array(0),
+  mark: new Uint32Array(0),
+  stack: new Int32Array(1 << 20),
+  gen: 1,
+  gen2: 1,
+};
+function ensureScratch(n: number): void {
+  if (S.stamp.length >= n) return;
+  S.stamp = new Uint32Array(n);
+  S.local = new Int32Array(n);
+  S.mark = new Uint32Array(n);
+  S.gen = 1;
+  S.gen2 = 1;
+}
+/** Rigid pieces alive across all sites. */
+let livePieces = 0;
+
 const N6 = [
   [0, -1, 0],
   [1, 0, 0],
@@ -45,16 +68,34 @@ export class Destruction {
   private seeds: number[] = [];
   private loadSeeds = false;
   private loadTimer = 0;
-  private stamp: Uint32Array;
-  private local: Int32Array;
+  private get stamp(): Uint32Array {
+    return S.stamp;
+  }
+  private get local(): Int32Array {
+    return S.local;
+  }
   /** World cells already scheduled to break loose. */
   private pending: Uint8Array;
   private queue: { cells: number[]; push?: Vector3 }[] = [];
   private queueStall = 0;
-  private mark: Uint32Array;
-  private gen2 = 1;
-  private gen = 1;
-  private stack = new Int32Array(1 << 20);
+  private get mark(): Uint32Array {
+    return S.mark;
+  }
+  private get gen2(): number {
+    return S.gen2;
+  }
+  private set gen2(v: number) {
+    S.gen2 = v;
+  }
+  private get gen(): number {
+    return S.gen;
+  }
+  private set gen(v: number) {
+    S.gen = v;
+  }
+  private get stack(): Int32Array {
+    return S.stack;
+  }
   private tmpV = new Vector3();
   private tmpM = new Matrix4();
   private tmpInv = new Matrix4();
@@ -69,16 +110,16 @@ export class Destruction {
 
   constructor(
     private physics: Physics,
-    private world: StaticWorld,
+    readonly world: StaticWorld,
     private parent: Object3D,
     private opaqueMat: MeshPhysicalMaterial,
     private glassMat: MeshPhysicalMaterial,
     private listener: DestructionListener,
   ) {
-    this.stamp = new Uint32Array(WORLD_X * WORLD_Y * WORLD_Z);
-    this.local = new Int32Array(WORLD_X * WORLD_Y * WORLD_Z);
-    this.pending = new Uint8Array(WORLD_X * WORLD_Y * WORLD_Z);
-    this.mark = new Uint32Array(WORLD_X * WORLD_Y * WORLD_Z);
+    const n = world.grid.mat.length;
+    ensureScratch(n);
+    this.pending = new Uint8Array(n);
+    world.destruction = this;
   }
 
   private targetCells = new Int32Array(0);
@@ -98,8 +139,8 @@ export class Destruction {
   damageCollider(collider: RAPIER.Collider, point: Vector3, radius: number, amount: number, cause: Cause): number {
     const owner = this.physics.ownerOf(collider);
     if (!owner) return 0;
-    if (owner.kind === 'world') return this.damageWorld(point, radius, amount, cause);
-    if (owner.kind === 'piece') return this.damagePiece(owner.piece, point, radius, amount, cause);
+    if (owner.kind === 'world') return owner.world.destruction?.damageWorld(point, radius, amount, cause) ?? 0;
+    if (owner.kind === 'piece') return (owner.piece.site ?? this).damagePiece(owner.piece, point, radius, amount, cause);
     return 0;
   }
 
@@ -254,7 +295,7 @@ export class Destruction {
         ] as const) {
           if (!o || o.kind === 'ground' || o.kind === 'player') continue;
           let amt = hitAmt;
-          if (o.kind === 'world' && this.tagNear(p) !== Tag.Slab) amt = Math.max(amt, crushAmt >= 3 ? crushAmt : 0);
+          if (o.kind === 'world' && (o.world.destruction ?? this).tagNear(p) !== Tag.Slab) amt = Math.max(amt, crushAmt >= 3 ? crushAmt : 0);
           if (amt >= 1) jobs.push({ c, p, r, amt });
         }
       }
@@ -266,7 +307,7 @@ export class Destruction {
     for (const j of jobs) this.damageCollider(j.c, j.p, j.r, j.amt, 'impact');
   }
 
-  private tagNear(p: Vector3): number {
+  tagNear(p: Vector3): number {
     const g = this.world.grid;
     const [x, y, z] = this.world.cellAt(p);
     for (let dy = 0; dy >= -1; dy--) {
@@ -280,8 +321,8 @@ export class Destruction {
   private materialAt(c: RAPIER.Collider, p: Vector3): { mat: number; tag: number } {
     const o = this.physics.ownerOf(c);
     if (o?.kind === 'world') {
-      const g = this.world.grid;
-      const [x, y, z] = this.world.cellAt(p);
+      const g = o.world.grid;
+      const [x, y, z] = o.world.cellAt(p);
       for (let r = 0; r <= 1; r++)
         for (let dz = -r; dz <= r; dz++)
           for (let dy = -r; dy <= r; dy++)
@@ -486,7 +527,7 @@ export class Destruction {
       if (c[1] > maxY) maxY = c[1];
       if (c[2] > maxZ) maxZ = c[2];
     }
-    if (cells.length <= DEBRIS_ISLAND || this.pieces.length >= MAX_PIECES) {
+    if (cells.length <= DEBRIS_ISLAND || livePieces >= MAX_PIECES) {
       for (const i of cells) {
         g.coords(i, c);
         this.destroyWorldCell(c[0], c[1], c[2], 'crack');
@@ -519,7 +560,8 @@ export class Destruction {
         if (g.inBounds(nx, ny, nz) && g.mat[g.idx(nx, ny, nz)]) this.seeds.push(g.idx(nx, ny, nz));
       }
     }
-    const pos = new Vector3(WORLD_ORIGIN.x + minX * VOXEL, WORLD_ORIGIN.y + minY * VOXEL, WORLD_ORIGIN.z + minZ * VOXEL);
+    const o = this.world.origin;
+    const pos = new Vector3(o.x + minX * VOXEL, o.y + minY * VOXEL, o.z + minZ * VOXEL);
     // A small random spin breaks perfect symmetry so collapses don't look scripted. When a
     // structure topples, members also lean the way it is falling (toward the side that
     // lost its support), like a frame racking over.
@@ -539,14 +581,19 @@ export class Destruction {
 
   private addPiece(grid: VoxelGrid, pos: Vector3, rot: Quaternion, lin: Vector3, ang: Vector3): Piece {
     const p = new Piece(grid, this.physics, this.opaqueMat, this.glassMat, pos, rot, lin, ang);
+    p.site = this;
     this.pieces.push(p);
+    livePieces++;
     this.parent.add(p.group);
     return p;
   }
 
   private removePiece(p: Piece): void {
     const i = this.pieces.indexOf(p);
-    if (i >= 0) this.pieces.splice(i, 1);
+    if (i >= 0) {
+      this.pieces.splice(i, 1);
+      livePieces--;
+    }
     p.dispose();
   }
 
@@ -595,7 +642,7 @@ export class Destruction {
     const rot = piece.group.quaternion.clone();
     for (let k = 1; k < groups.length; k++) {
       const cells = groups[k];
-      if (cells.length <= DEBRIS_ISLAND || this.pieces.length >= MAX_PIECES) {
+      if (cells.length <= DEBRIS_ISLAND || livePieces >= MAX_PIECES) {
         this.shatterPiece(piece, cells);
         continue;
       }
@@ -704,16 +751,19 @@ export class Destruction {
       const selfGlass = isTransparent(g.mat[i]);
       let ns = 0;
       // Glass carries only its own weight: route other load around it when possible.
+      // Pass 0: neighbours one step closer. Pass 1: any closer neighbour (a header over
+      // a window leans on its sides). Glass never takes load from anything but glass.
       for (let pass = 0; pass < 2 && ns === 0; pass++) {
         for (const dd of D) {
           const j = i + dd;
           if (stamp[j] !== id) continue;
           const lj = local[j];
-          if (dist[lj] !== d - 1) continue;
-          if (pass === 0 && !selfGlass && isTransparent(g.mat[j])) continue;
+          if (pass === 0 ? dist[lj] !== d - 1 : dist[lj] >= d) continue;
+          if (!selfGlass && isTransparent(g.mat[j])) continue;
           sup[ns++] = lj;
         }
       }
+      if (ns === 0) continue; // only glass below: glass never carries the frame
       const share = load[k] / ns;
       for (let q = 0; q < ns; q++) load[sup[q]] += share;
     }
@@ -721,6 +771,8 @@ export class Destruction {
     const over: [number, number][] = [];
     const c = this.c3;
     for (let k = 0; k < n; k++) {
+      // Panes only carry their own weight; they break from hits, not load.
+      if (isTransparent(g.mat[order[k]])) continue;
       const r = load[k] / matDef(g.mat[order[k]]).capacity;
       if (r > maxRatio) maxRatio = r;
       if (r > 1 || (!apply && r > 0.5)) over.push([k, r]);
@@ -831,9 +883,9 @@ export class Destruction {
         g.coords(i, this.c3);
         const [x, y, z] = this.c3;
         v.set((x + 0.5) * VOXEL, (y + 0.5) * VOXEL, (z + 0.5) * VOXEL).applyMatrix4(m);
-        const ox = WORLD_ORIGIN.x + (g.ox + x + 0.5) * VOXEL;
-        const oy = WORLD_ORIGIN.y + (g.oy + y + 0.5) * VOXEL;
-        const oz = WORLD_ORIGIN.z + (g.oz + z + 0.5) * VOXEL;
+        const ox = this.world.origin.x + (g.ox + x + 0.5) * VOXEL;
+        const oy = this.world.origin.y + (g.oy + y + 0.5) * VOXEL;
+        const oz = this.world.origin.z + (g.oz + z + 0.5) * VOXEL;
         // Down once it has dropped to half its old height, fallen a metre, or lies on the ground.
         const down = v.y < oy * 0.5 || oy - v.y > 1.0 || (v.y < 0.35 && Math.hypot(v.x - ox, v.z - oz) > 0.3);
         if (!down) standing++;

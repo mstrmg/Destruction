@@ -14,6 +14,8 @@ const PIECE_SOLVER_GROUPS = (0x0004 << 16) | 0xfffd;
  * lying as rubble. Its grid frame's (0,0,0) corner sits at the rigid body's origin.
  */
 export class Piece {
+  /** The site whose destruction system owns this piece. */
+  site: import('./destruction').Destruction | null = null;
   readonly id = nextId++;
   readonly group = new Group();
   body: RAPIER.RigidBody;

@@ -1,10 +1,12 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { Piece } from './piece';
+import type { StaticWorld } from './world';
 
 export { RAPIER };
 
 export type Owner =
-  | { kind: 'world'; chunk: number }
+  | { kind: 'world'; chunk: number; world: StaticWorld }
+  | { kind: 'tool' }
   | { kind: 'piece'; piece: Piece }
   | { kind: 'player' }
   | { kind: 'ground' };
