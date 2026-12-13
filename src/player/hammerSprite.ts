@@ -48,19 +48,34 @@ interface Pose {
   r: V3; // rig rotation, YXZ order: x tips the handle top away from the viewer
 }
 
-export const POSES: { raised: Pose; rest: Pose; struck: Pose } = {
+export interface PoseSet {
+  raised: Pose;
+  rest: Pose;
+  struck: Pose;
+}
+
+export const POSES: PoseSet = {
   raised: { p: [0.3, -0.2, -0.45], r: [0.6, -0.1, -0.3] },
   rest: { p: [0.27, -0.3, -0.5], r: [-1.0, 0.15, 0.1] },
   struck: { p: [0.14, -0.24, -0.42], r: [-1.45, 0.05, 0.15] },
 };
 
-function poseAt(a: number): Pose {
-  const { raised, rest, struck } = POSES;
+function poseAt(poses: PoseSet, a: number): Pose {
+  const { raised, rest, struck } = poses;
   const [to, k] = a < 0 ? [raised, -a] : [struck, a];
   const e = k * k * (3 - 2 * k);
   const mix = (u: V3, v: V3) => u.map((x, i) => x + (v[i] - x) * e) as V3;
   return { p: mix(rest.p, to.p), r: mix(rest.r, to.r) };
 }
+
+/** What a held tool looks like: a model builder, its key poses and its overall size. */
+export interface ToolLook {
+  build(): Group;
+  poses: PoseSet;
+  scale: number;
+}
+
+export const HAMMER_LOOK: ToolLook = { build: () => buildHammerRig(materials()), poses: POSES, scale: 1.2 };
 
 export class HammerSprite {
   readonly canvas: HTMLCanvasElement;
@@ -74,11 +89,13 @@ export class HammerSprite {
   private prevFrame = -1;
   private scale = 1;
   /** The key poses, exposed for tuning from the console: edit, then call rebuild(). */
-  readonly poses = POSES;
-  /** Overall size of the hammer rig. */
-  static rigScale = 1.2;
+  readonly poses: PoseSet;
 
-  constructor(parent: HTMLElement) {
+  constructor(
+    parent: HTMLElement,
+    readonly look: ToolLook = HAMMER_LOOK,
+  ) {
+    this.poses = look.poses;
     this.canvas = document.createElement('canvas');
     this.canvas.id = 'viewmodel';
     parent.appendChild(this.canvas);
@@ -91,7 +108,7 @@ export class HammerSprite {
   /** Re-render the frames (after changing POSES while tuning). */
   rebuild(): void {
     try {
-      this.frames = renderFrames();
+      this.frames = renderFrames(this.look);
     } catch (err) {
       console.warn('hammer sprite: could not render frames', err);
     }
@@ -144,7 +161,7 @@ export class HammerSprite {
 }
 
 /** Render every swing frame in a throwaway WebGL context and keep them as cropped 2D canvases. */
-function renderFrames(): Frame[] {
+function renderFrames(look: ToolLook): Frame[] {
   const res = Math.min(1, Math.max(0.6, (window.innerHeight * Math.min(window.devicePixelRatio || 1, 1.5)) / DESIGN_H));
   const w = Math.round(DESIGN_W * res);
   const h = Math.round(DESIGN_H * res);
@@ -169,9 +186,8 @@ function renderFrames(): Frame[] {
   scene.add(new HemisphereLight(0xcfe3ff, 0x8a7a65, 1.0));
 
   const camera = new PerspectiveCamera(60, DESIGN_W / DESIGN_H, 0.01, 10);
-  const m = materials();
-  const rig = buildHammerRig(m);
-  rig.scale.setScalar(HammerSprite.rigScale);
+  const rig = look.build();
+  rig.scale.setScalar(look.scale);
   scene.add(rig);
 
   const frames: Frame[] = [];
@@ -180,7 +196,7 @@ function renderFrames(): Frame[] {
   out.height = h;
   const octx = out.getContext('2d', { willReadFrequently: true })!;
   for (let i = 0; i < FRAMES; i++) {
-    const pose = poseAt((i / (FRAMES - 1)) * 2 - 1);
+    const pose = poseAt(look.poses, (i / (FRAMES - 1)) * 2 - 1);
     rig.position.set(...pose.p);
     rig.rotation.set(pose.r[0], pose.r[1], pose.r[2], 'YXZ');
     rig.updateMatrixWorld(true);
@@ -298,7 +314,7 @@ function rescale(src: HTMLCanvasElement, k: number): HTMLCanvasElement {
 
 type Mats = ReturnType<typeof makeMaterials>;
 let mats: Mats | null = null;
-const materials = (): Mats => (mats ??= makeMaterials());
+export const materials = (): Mats => (mats ??= makeMaterials());
 
 function makeMaterials() {
   const grain = document.createElement('canvas');
@@ -329,7 +345,7 @@ function makeMaterials() {
   };
 }
 
-function put(parent: Object3D, geo: BufferGeometry, mat: Material, x: number, y: number, z: number): Mesh {
+export function put(parent: Object3D, geo: BufferGeometry, mat: Material, x: number, y: number, z: number): Mesh {
   const mesh = new Mesh(geo, mat);
   mesh.position.set(x, y, z);
   parent.add(mesh);

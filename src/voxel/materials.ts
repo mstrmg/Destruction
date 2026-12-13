@@ -23,6 +23,7 @@ export const Mat = {
   PaintBlue: 18, // second car colour
   Plaster: 19, // rendered masonry
   Asphalt: 20,
+  Beam: 21, // heavy structural timber (farmhouse frame)
 } as const;
 export type MatId = (typeof Mat)[keyof typeof Mat];
 
@@ -72,6 +73,7 @@ const defs: Record<number, MatDef> = {
   [Mat.Sheet]: { name: 'Sheet metal', strength: 5, kg: 1.6, cost: 20, capacity: 1800, color: 0xa3abb1, noise: 0.05, roughness: 0.45, metalness: 0.85, clearcoat: 0, sound: 'metal' },
   [Mat.PaintBlue]: { name: 'Car body', strength: 3, kg: 0.8, cost: 60, capacity: 400, color: 0x1d4f94, noise: 0.015, roughness: 0.3, metalness: 0.35, clearcoat: 1, sound: 'metal' },
   [Mat.Plaster]: { name: 'Plaster', strength: 4, kg: 1.8, cost: 8, capacity: 6000, color: 0xd8ccb0, noise: 0.05, roughness: 0.9, metalness: 0, clearcoat: 0, sound: 'stone' },
+  [Mat.Beam]: { name: 'Wood', strength: 4, kg: 0.7, cost: 4, capacity: 1000, color: 0x6e4a2c, noise: 0.08, roughness: 0.8, metalness: 0, clearcoat: 0, sound: 'wood' },
   [Mat.Asphalt]: { name: 'Asphalt', strength: 6, kg: 2.2, cost: 0, capacity: 3000, color: 0x3a3a3c, noise: 0.08, roughness: 0.95, metalness: 0, clearcoat: 0, sound: 'stone' },
 };
 

@@ -3,8 +3,14 @@
 A first-person voxel demolition game. You run a small wrecking business: tear the
 building down, don't touch anything else, get graded and paid.
 
-This is the **first prototype**: one job (an old garden shed), a sledgehammer, a
-picket fence and the customer's car parked next to it.
+Right now it is a **sandbox test town**: every building and every machine is available,
+with no clock, money or job board yet. Those come back once the tools feel right.
+
+- Buildings: garden shed, garage, two-storey farmhouse, grain silo, warehouse, apartment
+  block and a brick smokestack, each on its own lot along a street, plus cars and fences.
+  Damage to cars and fences is still counted.
+- Tools: sledgehammer, explosive charges, mini excavator, full excavator and a crawler
+  crane with a wrecking ball.
 
 ## Play it
 
@@ -25,35 +31,39 @@ on a desktop or laptop. To try it on an Android phone on the same Wi-Fi, run
 
 | Input | Action |
 | --- | --- |
-| Mouse | Look |
-| Hold left mouse, release | Wind up and swing the sledgehammer (longer hold = harder hit) |
-| W A S D | Move |
-| Shift | Run |
-| Space | Jump |
-| Enter | Finish the job and see your grade |
+| 1 to 5, mouse wheel | Sledgehammer, charges, mini excavator, excavator, wrecking ball |
+| Mouse | Look (in a machine: the upper body or boom turns to follow) |
+| Left mouse | Use the tool (see below) |
+| F or right mouse | Detonate charges; in a machine, switch cab / outside view |
+| W A S D | Walk; in a machine, drive (A and D turn the tracks) |
+| Shift / Space | Run / jump (on foot) |
+| T | Jump to the next building (also in the pause menu) |
 | Esc | Pause |
 | G | Toggle high / low graphics |
 | F3 | Performance stats |
-| Shift + C | Scripted collapse test (drops the shed on the car and reports frame times) |
+
+- **Sledgehammer**: hold to wind up, release to swing.
+- **Charges**: click to stick one on whatever you aim at (up to 12, they ride along on
+  falling pieces), F to set them all off one after another.
+- **Excavators**: the bucket follows your aim; hold the mouse to push it in and dig.
+  The mini is nimble with 4 m of reach; the full-size one reaches 7.5 m and digs twice as fast.
+  Picking a machine more than 30 m away brings it to you.
+- **Wrecking ball**: look left and right to slew, look down to lower the boom and reach
+  further out, up to raise it. Click to swing the ball at what you're looking at; swinging
+  the boom also gets it moving.
 
 On phones and tablets the game switches to touch controls by itself (force them on a
 desktop with `?touch`): drag on the left half to move (push the stick all the way to run),
-drag on the right half to look, hold **SWING** to wind up and let go to hit (you can drag
-the button to aim while holding it), **JUMP** to jump, and the pause button top left.
+drag on the right half to look, the big button uses the current tool (SWING, PLACE, DIG, PUSH; you can drag it to aim
+while holding), the red button detonates charges or switches a machine's view, **JUMP**
+jumps, the tool bar at the top switches tools, and the pause button top left has the
+building list.
 Phones start on low graphics.
 
 The sledgehammer is a flat picture drawn on a 2D canvas over the view
 (`src/player/hammerSprite.ts`). A modelled hammer is rendered once at start-up, in its own
 studio lighting, into 17 frames along the swing, with softened shading and an ink outline; play just picks a frame and moves it on
 screen, so it looks solid but never touches or picks up light from the world.
-
-### The job
-
-- Fee $1,200, supplies $40, 5 minute limit.
-- Grade out of 100: shed demolished (50, full marks at 95% brought down), nothing
-  else damaged (40, minus 1 point per $20 of damage), on time (10).
-- Every fence or car voxel you destroy or knock loose is billed at its material price.
-  Car panels are $60 each, so dropping the roof on the car hurts.
 
 ## How it works
 

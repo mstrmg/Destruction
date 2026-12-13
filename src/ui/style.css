@@ -12,7 +12,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color:
 #app canvas { display: block; }
 .hidden { display: none !important; }
 
-#hud { position: fixed; inset: 0; pointer-events: none; }
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 6; }
 #crosshair {
   position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px;
   border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.55);
@@ -59,7 +59,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color:
 #hurt.on { box-shadow: inset 0 0 160px rgba(200, 0, 0, 0.65); transition: none; }
 
 .panel-wrap {
-  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
   background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.7));
 }
 .panel {
@@ -100,7 +100,7 @@ body.touch, body.touch canvas { touch-action: none; overscroll-behavior: none; }
 body.touch .touch-only { display: block; }
 body.touch .mouse-only { display: none; }
 #hint-touch {
-  position: absolute; top: 74px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--muted);
+  position: absolute; top: 122px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--muted);
   background: rgba(0, 0, 0, 0.35); padding: 5px 10px; border-radius: 6px; white-space: nowrap;
   animation: fadeout 1s 8s forwards;
 }
@@ -128,6 +128,9 @@ body.touch .mouse-only { display: none; }
 #touch #t-jump {
   right: 158px; bottom: 30px; width: 70px; height: 70px; font-size: 12px; background: rgba(255, 255, 255, 0.6);
 }
+#touch #t-act2 {
+  right: 34px; bottom: 160px; width: 76px; height: 76px; font-size: 13px; background: rgba(230, 80, 60, 0.82); color: #fff;
+}
 #touch #t-pause {
   left: 14px; top: 14px; width: 48px; height: 48px; font-size: 16px; padding: 0;
   background: rgba(0, 0, 0, 0.5); color: var(--ink); border: 1px solid rgba(255, 255, 255, 0.3);
@@ -146,3 +149,23 @@ body.touch .stat span:last-child { font-size: 16px; }
   .panel button { position: sticky; bottom: 0; }
 }
 @media (orientation: landscape) { body.touch .rotate-tip { display: none; } }
+
+/* Sandbox tool bar. */
+#toolbar {
+  position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 6;
+}
+#toolbar button {
+  pointer-events: auto; margin: 0; width: auto; padding: 6px 10px 5px; font-size: 13px; font-weight: 600;
+  background: var(--panel); color: var(--muted); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 7px;
+}
+#toolbar button kbd { font: inherit; font-size: 11px; color: var(--accent); margin-right: 5px; }
+#toolbar button.on { color: #1b1404; background: var(--accent); border-color: var(--accent); }
+#toolbar button.on kbd { color: #1b1404; }
+#tool-status { font-size: 15px !important; }
+#sites { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 12px; }
+#sites button { margin: 0; padding: 8px; font-size: 13px; font-weight: 600; }
+.panel.small.wide { width: min(420px, 92vw); }
+body.touch #toolbar { bottom: auto; top: 62px; }
+body.touch #toolbar button { padding: 6px 8px; font-size: 12px; }
+body.touch #toolbar button kbd { display: none; }
+body.touch #hint { display: none; }

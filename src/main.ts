@@ -1,26 +1,27 @@
-import { Color, Vector3 } from 'three';
+import { Vector3 } from 'three';
 import { Stage } from './render/stage';
 import { createGlassMaterial, createVoxelMaterial } from './render/voxelMaterial';
 import { FIXED_DT, Physics, RAPIER } from './sim/physics';
 import { StaticWorld } from './sim/world';
 import { Destruction, type DestructionListener } from './sim/destruction';
 import { SHED, SPAWN } from './level/lot';
-import { SITES } from './level/map';
+import { SITES, buildStreet } from './level/map';
 import { buildScenery } from './level/scenery';
 import { Debris, Dust } from './fx/particles';
 import { Audio } from './fx/audio';
 import { Player } from './player/player';
-import { Hammer } from './player/hammer';
 import { TouchControls, isTouchDevice } from './ui/touch';
-import { JobTracker, SHED_JOB, type JobResult } from './game/job';
-import { HP_PER_HIT, Tag, matColor, matDef } from './voxel/materials';
-import { VOXEL } from './voxel/grid';
+import { JobTracker, SHED_JOB } from './game/job';
+import { Tag, matColor, matDef } from './voxel/materials';
 import { Hud } from './ui/hud';
-
-const REACH = 2.4;
+import type { Cause } from './sim/destruction';
+import type { Tool, ToolContext } from './tools/context';
+import { HammerTool } from './tools/hammerTool';
+import { ChargesTool } from './tools/charges';
+import { CraneTool, ExcavatorTool } from './tools/vehicles';
 const params = new URLSearchParams(location.search);
 
-type Mode = 'loading' | 'briefing' | 'playing' | 'paused' | 'done';
+type Mode = 'loading' | 'briefing' | 'playing' | 'paused';
 
 class Game {
   stage: Stage;
@@ -31,7 +32,11 @@ class Game {
   dust!: Dust;
   audio = new Audio();
   player!: Player;
-  hammer!: Hammer;
+  /** Sandbox tools: 1 hammer, 2 charges, 3 mini excavator, 4 excavator, 5 wrecking ball. */
+  tools: Tool[] = [];
+  toolIndex = 0;
+  private siteCursor = 0;
+  private totalTargets = 0;
   /** Every voxel site on the map; [0] is the shed lot. */
   readonly sites: Destruction[] = [];
   /** Phone/tablet play: on-screen controls instead of mouse and pointer lock. */
@@ -70,6 +75,7 @@ class Game {
     const scene = this.stage.scene;
 
     scene.add(buildScenery(opaque));
+    scene.add(buildStreet());
     this.dust = new Dust(scene);
     const listener: DestructionListener = {
       onBreak: (mat, _tag, pos, cause) => {
@@ -118,9 +124,8 @@ class Game {
 
     scene.add(this.stage.camera);
     this.player = new Player(this.physics, this.stage.camera, SPAWN);
-    this.hammer = new Hammer(document.getElementById('hud')!);
-    this.hammer.onStrike = (power) => this.strike(power);
-    this.hammer.onSwing = () => this.audio.swing();
+    this.totalTargets = this.sites.reduce((n, d) => n + d.targetTotal, 0);
+    this.setupTools();
 
     this.bindInput();
     if (this.touch) this.setupTouch();
@@ -142,12 +147,15 @@ class Game {
         this.player.stick.y = y;
       },
       look: (dx, dy) => {
-        if (this.mode === 'playing') this.player.look(dx, dy);
+        if (this.mode === 'playing') this.look(dx, dy);
       },
       swingDown: () => {
-        if (this.mode === 'playing') this.hammer.press();
+        if (this.mode === 'playing') this.tool.press();
       },
-      swingUp: () => this.hammer.release(),
+      swingUp: () => this.tool.release(),
+      action2: () => {
+        if (this.mode === 'playing') this.tool.secondary?.();
+      },
       jump: () => {
         if (this.mode === 'playing') this.player.touchJump = true;
       },
@@ -155,6 +163,7 @@ class Game {
         if (this.mode === 'playing') this.pause();
       },
     });
+    this.selectTool(this.toolIndex);
   }
 
   /** Fullscreen and landscape where the browser allows it (must run inside a tap). */
@@ -171,8 +180,17 @@ class Game {
     const canvas = this.stage.renderer.domElement;
     document.getElementById('start-btn')!.addEventListener('click', () => this.startPlaying(true));
     document.getElementById('resume-btn')!.addEventListener('click', () => this.resume());
-    document.getElementById('finish-btn')!.addEventListener('click', () => this.finish());
-    document.getElementById('retry-btn')!.addEventListener('click', () => location.reload());
+    document.getElementById('reset-btn')!.addEventListener('click', () => location.reload());
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener(
+      'wheel',
+      (e) => {
+        if (this.mode !== 'playing' || Math.abs(e.deltaY) < 1) return;
+        const n = this.tools.length;
+        this.selectTool((this.toolIndex + (e.deltaY > 0 ? 1 : n - 1)) % n);
+      },
+      { passive: true },
+    );
     canvas.addEventListener('click', () => {
       if (this.mode === 'playing' && !this.touch && document.pointerLockElement !== canvas) void canvas.requestPointerLock();
     });
@@ -180,13 +198,15 @@ class Game {
       if (document.pointerLockElement !== canvas && this.mode === 'playing' && !this.touch && !params.has('test')) this.pause();
     });
     document.addEventListener('mousemove', (e) => {
-      if (this.mode === 'playing' && document.pointerLockElement === canvas) this.player.look(e.movementX, e.movementY);
+      if (this.mode === 'playing' && document.pointerLockElement === canvas) this.look(e.movementX, e.movementY);
     });
     document.addEventListener('mousedown', (e) => {
-      if (this.mode === 'playing' && e.button === 0 && document.pointerLockElement === canvas) this.hammer.press();
+      if (this.mode !== 'playing' || document.pointerLockElement !== canvas) return;
+      if (e.button === 0) this.tool.press();
+      if (e.button === 2) this.tool.secondary?.();
     });
     document.addEventListener('mouseup', (e) => {
-      if (this.mode === 'playing' && e.button === 0) this.hammer.release();
+      if (this.mode === 'playing' && e.button === 0) this.tool.release();
     });
     window.addEventListener('keydown', (e) => {
       if (e.code === 'F3') {
@@ -197,7 +217,12 @@ class Game {
         this.stage.setQuality(this.stage.quality === 'high' ? 'low' : 'high');
         this.hud.toast(`Graphics: ${this.stage.quality}`, 'info');
       }
-      if (e.code === 'Enter' && this.mode === 'playing') this.finish();
+      if (this.mode === 'playing' && !e.repeat) {
+        const digit = /^Digit([1-9])$/.exec(e.code);
+        if (digit && +digit[1] <= this.tools.length) this.selectTool(+digit[1] - 1);
+        if (e.code === 'KeyF' || (e.code === 'KeyV' && this.tool.vehicle)) this.tool.secondary?.();
+        if (e.code === 'KeyT') this.teleportNext();
+      }
       if (e.code === 'KeyC' && e.shiftKey && this.mode === 'playing') void this.collapseTest();
     });
   }
@@ -221,7 +246,7 @@ class Game {
 
   pause(): void {
     this.mode = 'paused';
-    this.hammer.release();
+    this.tool.release();
     this.touchUi?.show(false);
     this.hud.showPaused();
   }
@@ -233,67 +258,125 @@ class Game {
     if (!this.touch) this.lockPointer();
   }
 
-  finish(): JobResult {
-    const result = this.job.grade(this.destruction.demolishedFraction(), this.elapsed);
-    this.mode = 'done';
-    if (document.pointerLockElement) document.exitPointerLock();
-    this.touchUi?.show(false);
-    this.hud.showResults(result);
-    this.audio.cash();
-    return result;
+  get tool(): Tool {
+    return this.tools[this.toolIndex];
   }
 
-  /** The hammer reaches the bottom of its swing. Returns true if it hit something solid. */
-  private strike(power: number): boolean {
-    const cam = this.stage.camera;
-    const dir = new Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
-    const origin = cam.position.clone();
-    const ray = new RAPIER.Ray(origin, dir);
-    const hit = this.physics.world.castRayAndGetNormal(ray, REACH, true, undefined, undefined, this.player.collider);
-    if (!hit) {
-      this.audio.miss();
-      return false;
-    }
-    const point = origin.clone().addScaledVector(dir, hit.timeOfImpact);
-    const inside = point.clone().addScaledVector(dir, VOXEL * 0.4);
-    const owner = this.physics.ownerOf(hit.collider);
-    if (!owner || owner.kind === 'ground' || owner.kind === 'player') {
-      this.audio.hammer('stone', power * 0.5, false);
-      this.dust.puff(point, new Color(0x8a7a60), 2, 0.1, 0.4);
-      this.hammer.freeze(0.03);
-      return true;
-    }
-    const mat = this.voxelMaterialAt(owner, inside);
-    const radius = 0.14 + 0.1 * power;
-    const amount = HP_PER_HIT * 3.0 * power;
-    const broke = this.destruction.damageCollider(hit.collider, inside, radius, amount, 'hammer');
-    if (owner.kind === 'piece') {
-      const imp = dir.clone().multiplyScalar(30 * power);
-      owner.piece.body.applyImpulseAtPoint(imp, point, true);
-    }
-    const kind = matDef(mat || 1).sound;
-    this.audio.hammer(kind, power, broke > 0);
-    const out = point.clone().addScaledVector(dir, -0.05);
-    this.dust.puff(out, matColor(mat || 1), broke ? 3 : 1, 0.08, broke ? 0.45 : 0.25);
-    if (broke) {
-      const back = dir.clone().multiplyScalar(-1.2);
-      for (let i = 0; i < Math.min(3, broke); i++) this.debris.spawn(out, mat || 1, back, 2.2);
-    }
-    this.hammer.freeze(broke ? 0.04 : 0.06);
-    this.player.shake = Math.min(1, this.player.shake + 0.18 + power * 0.15);
-    return true;
+  private setupTools(): void {
+    const stage = this.stage;
+    const ctx: ToolContext = {
+      physics: this.physics,
+      sites: this.sites,
+      scene: stage.scene,
+      camera: stage.camera,
+      player: this.player,
+      audio: this.audio,
+      dust: this.dust,
+      debris: this.debris,
+      hud: this.hud,
+      overlay: document.getElementById('hud')!,
+      shake: (a) => {
+        this.player.shake = Math.min(1, this.player.shake + a);
+      },
+      damageSphere: (p, r, amt, cause) => this.damageSphere(p, r, amt, cause),
+      aim: (reach, exclude) => {
+        const cam = stage.camera;
+        const dir = new Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+        const origin = cam.position.clone();
+        const hit = this.physics.world.castRayAndGetNormal(
+          new RAPIER.Ray(origin, dir),
+          reach,
+          true,
+          undefined,
+          undefined,
+          exclude,
+          undefined,
+          (c) => {
+            const k = this.physics.ownerOf(c)?.kind;
+            return k !== 'player' && k !== 'tool';
+          },
+        );
+        if (!hit) return null;
+        const n = hit.normal;
+        return {
+          point: origin.clone().addScaledVector(dir, hit.timeOfImpact),
+          normal: new Vector3(n.x, n.y, n.z),
+          collider: hit.collider,
+          dir,
+        };
+      },
+    };
+    this.tools = [
+      new HammerTool(ctx),
+      new ChargesTool(ctx),
+      new ExcavatorTool(ctx, 'mini', 8, 17.5, Math.PI / 2),
+      new ExcavatorTool(ctx, 'full', -12, 17.5, -Math.PI / 2),
+      new CraneTool(ctx, 28, 17.5, Math.PI / 2),
+    ];
+    this.hud.buildToolbar(
+      this.tools.map((t) => t.label),
+      (i) => {
+        if (this.mode === 'playing') this.selectTool(i);
+      },
+    );
+    const named = SITES.filter((s) => s.view);
+    this.hud.buildSites(
+      named.map((s) => s.name),
+      (i) => {
+        this.teleportTo(SITES.indexOf(named[i]));
+        this.resume();
+      },
+    );
+    this.tools[0].select();
+    this.hud.setTool(0, this.tools[0].label, this.tools[0].hint);
   }
 
-  private voxelMaterialAt(owner: NonNullable<ReturnType<Physics['ownerOf']>>, p: Vector3): number {
-    if (owner.kind === 'world') {
-      const [x, y, z] = owner.world.cellAt(p);
-      return owner.world.grid.get(x, y, z);
+  selectTool(i: number): void {
+    if (i !== this.toolIndex) {
+      this.tool.deselect();
+      this.toolIndex = i;
+      this.tool.select();
     }
-    if (owner.kind === 'piece') {
-      const local = p.clone().applyMatrix4(owner.piece.matrix().invert());
-      return owner.piece.grid.get(Math.floor(local.x / VOXEL), Math.floor(local.y / VOXEL), Math.floor(local.z / VOXEL));
+    const t = this.tool;
+    this.hud.setTool(i, t.label, t.hint);
+    this.touchUi?.setTool(t.action, t.action2, !t.vehicle);
+  }
+
+  private look(dx: number, dy: number): void {
+    if (this.tool.vehicle) this.tool.look?.(dx, dy);
+    else this.player.look(dx, dy);
+  }
+
+  /** Jump to a site's viewpoint (on foot). */
+  teleportTo(siteIndex: number): void {
+    const spec = SITES[siteIndex];
+    if (!spec?.view) return;
+    if (this.tool.vehicle) this.selectTool(0);
+    this.player.teleport(spec.view.x, spec.view.z, spec.view.yaw);
+    this.siteCursor = siteIndex;
+    this.hud.toast(spec.name, 'info');
+  }
+
+  teleportNext(): void {
+    for (let k = 1; k <= SITES.length; k++) {
+      const i = (this.siteCursor + k) % SITES.length;
+      if (SITES[i].view) return this.teleportTo(i);
     }
-    return 0;
+  }
+
+  /** Damage standing voxels on every site the sphere touches. */
+  damageSphere(p: Vector3, r: number, amount: number, cause: Cause): number {
+    let n = 0;
+    for (const d of this.sites) if (d.world.contains(p, r)) n += d.damageWorld(p, r, amount, cause);
+    return n;
+  }
+
+  /** Fraction of every building on the map that is down. */
+  mapWrecked(): number {
+    if (!this.totalTargets) return 0;
+    let down = 0;
+    for (const d of this.sites) down += d.demolishedFraction() * d.targetTotal;
+    return down / this.totalTargets;
   }
 
   /** Falling pieces knock the player aside; resting ones gently push them out. */
@@ -350,23 +433,20 @@ class Game {
     if (active) {
       this.elapsed += dt;
       this.playTime += dt;
-      if (this.elapsed >= SHED_JOB.timeLimit) {
-        this.finish();
-        return;
-      }
     }
     if (this.mode !== 'paused' && this.mode !== 'loading') {
       this.hurtCooldown -= dt;
-      this.player.update(dt, active);
-      this.hammer.sprite.setBob(this.player.bob, this.player.bobAmount);
-      this.hammer.update(dt);
+      const driving = this.tool.vehicle;
+      if (!driving) this.player.update(dt, active);
+      this.tools.forEach((t, i) => t.update(dt, active && i === this.toolIndex));
       this.acc += dt;
       let steps = 0;
       const tp = performance.now();
       while (this.acc >= FIXED_DT && steps < 3) {
+        for (const t of this.tools) t.fixedUpdate?.(FIXED_DT);
         this.physics.world.step(this.physics.events);
         this.destruction.processImpacts();
-        this.checkPlayerHits();
+        if (!driving) this.checkPlayerHits();
         this.acc -= FIXED_DT;
         steps++;
       }
@@ -380,7 +460,7 @@ class Game {
     this.demolishedTimer -= dt;
     if (this.demolishedTimer <= 0) {
       this.demolishedTimer = 0.25;
-      this.demolishedCache = this.destruction.demolishedFraction();
+      this.demolishedCache = this.mapWrecked();
     }
     const now = performance.now();
     if (this.pendingCarCost && now - this.lastCarToast > 400) {
@@ -394,10 +474,10 @@ class Game {
       this.lastCarToast = now;
     }
     this.hud.update({
-      timeLeft: Math.max(0, SHED_JOB.timeLimit - this.elapsed),
       demolished: this.demolishedCache,
       damage: this.job.damageTotal,
-      charge: this.hammer.chargeFraction,
+      charge: this.tool.charge?.() ?? 0,
+      status: this.tool.status?.() ?? 'Ready',
     });
     this.simMs = performance.now() - t0;
     this.worstSim = Math.max(this.worstSim, this.simMs);

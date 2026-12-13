@@ -20,7 +20,7 @@ export class Player {
   pitch = 0;
   private vy = 0;
   private knock = new Vector3();
-  private keys = new Set<string>();
+  readonly keys = new Set<string>();
   grounded = false;
   /** Walk-cycle phase (radians) and 0..1 strength, for the head bob and the tool sprite. */
   bob = 0;
@@ -134,6 +134,23 @@ export class Player {
     );
     this.euler.set(this.pitch + (Math.random() - 0.5) * s, this.yaw + (Math.random() - 0.5) * s, 0);
     this.camera.quaternion.setFromEuler(this.euler);
+  }
+
+  /** Move the player (teleport); y is put back on the ground. */
+  teleport(x: number, z: number, yaw?: number): void {
+    this.body.setTranslation({ x, y: HALF_HEIGHT + RADIUS + 0.4, z }, true);
+    this.body.setNextKinematicTranslation({ x, y: HALF_HEIGHT + RADIUS + 0.4, z });
+    this.vy = 0;
+    this.knock.set(0, 0, 0);
+    if (yaw !== undefined) {
+      this.yaw = yaw;
+      this.pitch = 0;
+    }
+  }
+
+  /** On foot or not: while driving a machine the walker's collider is switched off. */
+  setPresent(on: boolean): void {
+    this.collider.setEnabled(on);
   }
 
   position(): Vector3 {

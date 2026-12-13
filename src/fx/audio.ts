@@ -99,6 +99,68 @@ export class Audio {
     }
   }
 
+  /** A demolition charge going off; distance in metres softens it. */
+  explosion(distance: number): void {
+    if (!this.ctx || !this.throttle('boom', 0.06)) return;
+    const v = Math.min(1, 6 / Math.max(3, distance));
+    this.tone(48, 1.4, 1.0 * v, 'sine', 0.45);
+    this.burst(180, 0.5, 1.6, 1.0 * v, 'lowpass');
+    this.burst(900, 0.6, 0.5, 0.7 * v, 'lowpass');
+    this.burst(3000, 0.7, 0.25, 0.4 * v, 'bandpass', 0.01);
+  }
+
+  /** Charge stuck to a surface. */
+  place(): void {
+    if (!this.throttle('place', 0.08)) return;
+    this.burst(1500, 1.5, 0.06, 0.25);
+    this.tone(880, 0.06, 0.08, 'square');
+  }
+
+  /** Detonator click and arming beep. */
+  arm(): void {
+    if (!this.throttle('arm', 0.2)) return;
+    this.tone(1320, 0.12, 0.15, 'square');
+  }
+
+  private engineOsc: OscillatorNode | null = null;
+  private engineGain: GainNode | null = null;
+  /** Diesel engine hum while in a machine: level 0 stops it, 0..1 throttle/work load. */
+  engine(level: number): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    if (level <= 0) {
+      if (this.engineOsc) {
+        this.engineGain!.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
+        const o = this.engineOsc;
+        setTimeout(() => o.stop(), 400);
+        this.engineOsc = null;
+      }
+      return;
+    }
+    if (!this.engineOsc) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 260;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      o.connect(f).connect(g).connect(this.master);
+      o.start();
+      this.engineOsc = o;
+      this.engineGain = g;
+    }
+    this.engineOsc.frequency.setTargetAtTime(38 + level * 30, ctx.currentTime, 0.15);
+    this.engineGain!.gain.setTargetAtTime(0.06 + level * 0.07, ctx.currentTime, 0.15);
+  }
+
+  /** Steel bucket or ball grinding into material. */
+  grind(kind: SoundKind, v: number): void {
+    if (!this.ctx || !this.throttle('grind', 0.09)) return;
+    if (kind === 'metal') this.tone(300 + Math.random() * 200, 0.15, 0.12 * v, 'square', 0.8);
+    this.burst(kind === 'wood' ? 900 : 450, 0.8, 0.14, 0.4 * v, 'lowpass');
+  }
+
   swing(): void {
     if (!this.throttle('swing', 0.1)) return;
     this.burst(700, 0.6, 0.22, 0.12, 'bandpass');

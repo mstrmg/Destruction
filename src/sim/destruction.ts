@@ -180,6 +180,7 @@ export class Destruction {
     const g = this.world.grid;
     const i = g.idx(x, y, z);
     const m = g.mat[i];
+    if (!m) return;
     const tag = g.tag[i];
     const pos = this.world.cellCenter(x, y, z, new Vector3());
     g.clearAt(i);
@@ -510,6 +511,9 @@ export class Destruction {
 
   /** Move one connected set of world cells into a new falling piece (or debris if tiny). */
   private detachComponent(cells: number[], push?: Vector3): void {
+    // Cells can be broken while queued (a dig or a blast between frames).
+    cells = cells.filter((i) => this.world.grid.mat[i] !== 0);
+    if (!cells.length) return;
     const g = this.world.grid;
     const c = this.c3;
     let minX = 1e9,

@@ -15,7 +15,7 @@ export class Hud {
   ready(): void {
     const b = $('start-btn') as HTMLButtonElement;
     b.disabled = false;
-    b.textContent = 'Start job';
+    b.textContent = 'Start';
   }
 
   showPlaying(): void {
@@ -28,15 +28,48 @@ export class Hud {
     $('paused').classList.remove('hidden');
   }
 
-  update(s: { timeLeft: number; demolished: number; damage: number; charge: number }): void {
-    const m = Math.floor(s.timeLeft / 60);
-    const sec = Math.floor(s.timeLeft % 60);
-    $('timer').textContent = `${m}:${sec.toString().padStart(2, '0')}`;
-    $('timer').style.color = s.timeLeft < 30 ? 'var(--bad)' : '';
-    $('demolished').textContent = `${Math.floor(s.demolished * 100)}%`;
+  update(s: { demolished: number; damage: number; charge: number; status: string }): void {
+    $('demolished').textContent = `${(s.demolished * 100).toFixed(s.demolished < 0.1 ? 1 : 0)}%`;
     $('damage').textContent = money(s.damage);
     $('damage').style.color = s.damage > 0 ? 'var(--bad)' : '';
     $('charge').style.setProperty('--c', s.charge.toFixed(3));
+    const st = $('tool-status');
+    if (st.textContent !== s.status) st.textContent = s.status;
+  }
+
+  /** Tool bar buttons; `pick` is called with the index when one is tapped or clicked. */
+  buildToolbar(labels: string[], pick: (i: number) => void): void {
+    const bar = $('toolbar');
+    bar.innerHTML = '';
+    labels.forEach((l, i) => {
+      const b = document.createElement('button');
+      b.innerHTML = `<kbd>${i + 1}</kbd>${l}`;
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        pick(i);
+      });
+      bar.appendChild(b);
+    });
+  }
+
+  setTool(i: number, label: string, hint: string): void {
+    $('toolbar').querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', i === j));
+    $('tool-label').textContent = label;
+    $('hint').innerHTML = `${hint} &middot; <b>1-5</b> tools &middot; <b>T</b> next site &middot; <b>F3</b> stats`;
+  }
+
+  /** Teleport buttons in the pause menu. */
+  buildSites(names: string[], go: (i: number) => void): void {
+    const el = $('sites');
+    el.innerHTML = '';
+    names.forEach((n, i) => {
+      const b = document.createElement('button');
+      b.className = 'secondary';
+      b.textContent = n;
+      b.addEventListener('click', () => go(i));
+      el.appendChild(b);
+    });
   }
 
   flashDamage(): void {

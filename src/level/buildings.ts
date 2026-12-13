@@ -108,13 +108,13 @@ export function buildFarmhouse(g: VoxelGrid, m: number): void {
   for (let y = storey + 1; y < top; y++) {
     for (let x = x0 + 1; x < x1 - 1; x++)
       if ((x - x0) % 2 === 0 || y === storey + 1 || y === top - 1) {
-        g.set(x, y, z0 + 1, Mat.Timber, T);
-        g.set(x, y, z1 - 2, Mat.Timber, T);
+        g.set(x, y, z0 + 1, Mat.Beam, T);
+        g.set(x, y, z1 - 2, Mat.Beam, T);
       }
     for (let z = z0 + 1; z < z1 - 1; z++)
       if ((z - z0) % 2 === 0 || y === storey + 1 || y === top - 1) {
-        g.set(x0 + 1, y, z, Mat.Timber, T);
-        g.set(x1 - 2, y, z, Mat.Timber, T);
+        g.set(x0 + 1, y, z, Mat.Beam, T);
+        g.set(x1 - 2, y, z, Mat.Beam, T);
       }
     for (const [cx, cz] of [
       [x0 + 1, z0 + 1],
@@ -122,16 +122,23 @@ export function buildFarmhouse(g: VoxelGrid, m: number): void {
       [x0 + 1, z1 - 3],
       [x1 - 3, z1 - 3],
     ])
-      fill(g, cx, y, cz, cx + 2, y + 1, cz + 2, Mat.Timber);
+      fill(g, cx, y, cz, cx + 2, y + 1, cz + 2, Mat.Beam);
+    // Doubled studs under each rafter, which carries the roof straight down.
+    for (let x = x0 + 6; x < x1 - 2; x += 6) {
+      g.set(x, y, z0 + 2, Mat.Beam, T);
+      g.set(x, y, z1 - 3, Mat.Beam, T);
+      g.set(x + 1, y, z0 + 1, Mat.Beam, T);
+      g.set(x + 1, y, z1 - 2, Mat.Beam, T);
+    }
   }
   // Interior bearing wall down the middle, with a doorway each floor.
   const xm = x0 + (w >> 1);
   fill(g, xm, 1, z0 + 2, xm + 2, storey, z1 - 2, Mat.Brick);
-  fill(g, xm, storey, z0 + 2, xm + 2, top, z1 - 2, Mat.Timber);
+  fill(g, xm, storey, z0 + 2, xm + 2, top, z1 - 2, Mat.Beam);
   for (const fy of [1, 1 + storey]) opening(g, xm, fy, z0 + 30, xm + 2, fy + 21, z0 + 40);
   // First floor: joists every 60 cm across the short span, plank deck on top.
   const fy = storey;
-  for (let x = x0 + 2; x < x1 - 2; x += 6) fill(g, x, fy - 1, z0 + 2, x + 1, fy + 1, z1 - 2, Mat.Timber);
+  for (let x = x0 + 2; x < x1 - 2; x += 6) fill(g, x, fy - 1, z0 + 2, x + 1, fy + 1, z1 - 2, Mat.Beam);
   fill(g, x0 + 2, fy + 1, z0 + 2, x1 - 2, fy + 2, z1 - 2, Mat.Wood);
   opening(g, x0 + 6, fy - 1, z0 + 4, x0 + 16, fy + 2, z0 + 24); // stair hole
   // Windows on every side, both floors; front door on +z.
@@ -145,6 +152,15 @@ export function buildFarmhouse(g: VoxelGrid, m: number): void {
       opening(g, x1 - 2, wy, wz, x1, wy + 13, wz + 10, true);
     }
   }
+  // Doubled jamb studs beside the upper windows: they carry the header and roof above.
+  for (let y = storey + 1; y < top; y++) {
+    for (const wx of [x0 + 12, x0 + 36, x1 - 46, x1 - 22])
+      for (const jx of [wx - 1, wx - 2, wx + 10, wx + 11])
+        for (const jz of [z0 + 1, z0 + 2, z1 - 2, z1 - 3]) g.set(jx, y, jz, Mat.Beam, T);
+    for (const wz of [z0 + 14, z1 - 26])
+      for (const jz of [wz - 1, wz - 2, wz + 10, wz + 11])
+        for (const jx of [x0 + 1, x0 + 2, x1 - 2, x1 - 3]) g.set(jx, y, jz, Mat.Beam, T);
+  }
   opening(g, xm - 12, 1, z1 - 2, xm - 3, 22, z1);
   for (let y = 1; y < 22; y++) for (let x = xm - 12; x < xm - 3; x++) g.set(x, y, z1 - 1, Mat.Door, T);
   // Gable roof along x: rafters + plank deck + shingles, ridge at the middle.
@@ -157,7 +173,7 @@ export function buildFarmhouse(g: VoxelGrid, m: number): void {
     for (let x = x0 - 2; x < x1 + 2; x++) {
       g.set(x, ry, z, Mat.Shingle, T);
       g.set(x, ry - 1, z, Mat.Wood, T);
-      if ((x - x0) % 6 === 0 && x >= x0 && x < x1) g.set(x, ry - 2, z, Mat.Timber, T);
+      if ((x - x0) % 6 === 0 && x >= x0 && x < x1) g.set(x, ry - 2, z, Mat.Beam, T);
     }
     // Gable ends: siding up to the roof line.
     if (z >= z0 && z < z1)
@@ -167,13 +183,13 @@ export function buildFarmhouse(g: VoxelGrid, m: number): void {
       }
   }
   // Ceiling joists tie the walls under the roof.
-  for (let x = x0 + 2; x < x1 - 2; x += 6) fill(g, x, top, z0, x + 1, top + 1, z1, Mat.Timber);
+  for (let x = x0 + 2; x < x1 - 2; x += 6) fill(g, x, top, z0, x + 1, top + 1, z1, Mat.Beam);
   // Brick chimney on the west end, up past the roof.
   fill(g, x0 + 4, 1, z0 + 34, x0 + 12, top + rise + 6, z0 + 46, Mat.Brick);
   fill(g, x0 + 6, 2, z0 + 36, x0 + 10, top + rise + 6, z0 + 44, Mat.Air, 0);
   // Front porch: deck, two posts, a small shingle roof.
   fill(g, xm - 30, 1, z1, xm + 30, 2, z1 + 14, Mat.Wood);
-  for (const px of [xm - 30, xm + 28]) fill(g, px, 2, z1 + 12, px + 2, 24, z1 + 14, Mat.Timber);
+  for (const px of [xm - 30, xm + 28]) fill(g, px, 2, z1 + 12, px + 2, 24, z1 + 14, Mat.Beam);
   for (let z = z1; z < z1 + 15; z++) {
     const y = 26 - Math.round((z - z1) * 0.15);
     fill(g, xm - 31, y, z, xm + 31, y + 1, z + 1, Mat.Shingle);

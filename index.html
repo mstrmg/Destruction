@@ -6,7 +6,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#111111" />
     <title>Wrecking Day</title>
-    <meta name="claude:search" content="A first-person voxel demolition game. You knock down a garden shed with a sledgehammer without damaging the fence or the parked car, then get graded and paid. Blocky voxels with realistic lighting, and a flat pixel-art hammer drawn over the view like a classic sprite shooter. Works with mouse and keyboard or touch controls on phones." />
+    <meta name="claude:search" content="A first-person voxel demolition game. This build is a sandbox test town: a shed, garage, farmhouse, grain silo, warehouse, apartment block and smokestack to knock down with a sledgehammer, explosive charges, a mini excavator, a full excavator and a wrecking-ball crane. Blocky voxels with realistic lighting, and tools drawn flat over the view. Works with mouse and keyboard or touch controls on phones." />
     <link rel="stylesheet" href="./src/ui/style.css" />
   </head>
   <body>
@@ -15,39 +15,43 @@
     <div id="hud" class="hidden">
       <div id="crosshair"><div id="charge"></div></div>
       <div id="topbar">
-        <div class="stat"><span class="label">Time</span><span id="timer">5:00</span></div>
-        <div class="stat"><span class="label">Shed down</span><span id="demolished">0%</span></div>
+        <div class="stat"><span class="label" id="tool-label">Sledgehammer</span><span id="tool-status">Ready</span></div>
+        <div class="stat"><span class="label">Map wrecked</span><span id="demolished">0%</span></div>
         <div class="stat" id="damage-stat"><span class="label">Damage</span><span id="damage">$0</span></div>
       </div>
+      <div id="toolbar"></div>
       <div id="toasts"></div>
-      <div id="hint" class="mouse-only">Hold <b>mouse</b> to wind up, release to swing &middot; <b>WASD</b> move &middot; <b>Shift</b> run &middot; <b>Enter</b> finish job &middot; <b>F3</b> stats</div>
-      <div id="hint-touch" class="touch-only">Left thumb: move &middot; drag right side: look &middot; hold <b>SWING</b> to wind up, let go to hit</div>
+      <div id="hint" class="mouse-only"></div>
+      <div id="hint-touch" class="touch-only">Left thumb: move or drive &middot; drag right side: look &middot; tap a tool at the top to switch</div>
       <div id="stats" class="hidden"></div>
       <div id="hurt"></div>
     </div>
 
     <div id="start" class="panel-wrap">
       <div class="panel">
-        <div class="eyebrow">Wrecking Day &middot; Job #001</div>
-        <h1>Old garden shed</h1>
-        <p class="lead">Tear down the shed. Leave the fence and the customer's car alone.</p>
+        <div class="eyebrow">Wrecking Day &middot; Sandbox</div>
+        <h1>Test town</h1>
+        <p class="lead">Every machine, every building, no clock. Knock anything down and see how it falls.</p>
         <table class="terms">
-          <tr><td>Fee</td><td>$1,200</td></tr>
-          <tr><td>Supplies (sledgehammer)</td><td>&minus;$40</td></tr>
-          <tr><td>Time limit</td><td>5:00</td></tr>
-          <tr><td>Hazards</td><td>Picket fence 2 m behind &middot; parked car 1.5 m to the side</td></tr>
+          <tr><td><b>1</b> Sledgehammer</td><td>hold to wind up, let go to hit</td></tr>
+          <tr><td><b>2</b> Charges</td><td>click to stick, <b>F</b> to blow</td></tr>
+          <tr><td><b>3</b> Mini excavator</td><td>aim the bucket, hold to dig</td></tr>
+          <tr><td><b>4</b> Excavator</td><td>bigger reach, digs faster</td></tr>
+          <tr><td><b>5</b> Wrecking ball</td><td>look to aim the boom, click to swing</td></tr>
+          <tr><td><b>T</b> / pause menu</td><td>jump to the next building</td></tr>
         </table>
-        <p class="tip">Tip: knock out the posts and wall bottoms and let the roof come down. Watch which way it falls.</p>
+        <p class="tip">Sites: shed, garage, farmhouse, grain silo, warehouse, apartment block and a smokestack. Damage to cars and fences is still counted.</p>
         <p class="tip touch-only rotate-tip">Best played with your phone sideways.</p>
         <button id="start-btn" disabled>Loading&hellip;</button>
       </div>
     </div>
 
     <div id="paused" class="panel-wrap hidden">
-      <div class="panel small">
+      <div class="panel small wide">
         <h2>Paused</h2>
         <button id="resume-btn">Resume</button>
-        <button id="finish-btn" class="secondary">Finish job now</button>
+        <div id="sites"></div>
+        <button id="reset-btn" class="secondary">Reset the map</button>
       </div>
     </div>
 

@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { BoxGeometry, CanvasTexture, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Vector3 } from 'three';
 import { VoxelGrid } from '../voxel/grid';
 import { Mat } from '../voxel/materials';
 import { WORLD_ORIGIN, WORLD_X, WORLD_Y, WORLD_Z } from '../sim/world';
@@ -144,4 +144,42 @@ function buildCarAlongZ(g: VoxelGrid, paint: number): void {
         const i = tmp.idx(x, y, z);
         if (tmp.mat[i]) g.set(z, y, x, tmp.mat[i], tmp.tag[i]);
       }
+}
+
+/** Flat ground details for the street: asphalt road with lane markings and pavements. */
+export function buildStreet(): Group {
+  const group = new Group();
+  const len = ROAD.x1 - ROAD.x0;
+  const c = document.createElement('canvas');
+  c.width = 2048;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#3b3c3f';
+  g.fillRect(0, 0, c.width, c.height);
+  for (let i = 0; i < 9000; i++) {
+    const v = 40 + Math.random() * 40;
+    g.fillStyle = `rgba(${v},${v},${v + 3},0.5)`;
+    g.fillRect(Math.random() * c.width, Math.random() * c.height, 2, 2);
+  }
+  g.fillStyle = '#d9c35a';
+  for (let x = 0; x < c.width; x += 64) g.fillRect(x, c.height / 2 - 2, 36, 4);
+  g.fillStyle = '#d8d8d2';
+  g.fillRect(0, 6, c.width, 3);
+  g.fillRect(0, c.height - 9, c.width, 3);
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 4;
+  const road = new Mesh(new PlaneGeometry(len, ROAD.z1 - ROAD.z0), new MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+  road.rotation.x = -Math.PI / 2;
+  road.position.set((ROAD.x0 + ROAD.x1) / 2, 0.004, (ROAD.z0 + ROAD.z1) / 2);
+  road.receiveShadow = true;
+  group.add(road);
+  const kerb = new MeshStandardMaterial({ color: 0xb9b5ab, roughness: 0.85 });
+  for (const z of [ROAD.z0 - 0.75, ROAD.z1 + 0.75]) {
+    const p = new Mesh(new BoxGeometry(len, 0.06, 1.5), kerb);
+    p.position.set((ROAD.x0 + ROAD.x1) / 2, 0.03, z);
+    p.receiveShadow = true;
+    group.add(p);
+  }
+  return group;
 }

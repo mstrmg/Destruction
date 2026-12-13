@@ -8,6 +8,8 @@ export interface TouchHandlers {
   swingDown(): void;
   swingUp(): void;
   jump(): void;
+  /** Second action button (detonate, outside view). */
+  action2(): void;
   pause(): void;
 }
 
@@ -24,6 +26,8 @@ export class TouchControls {
   private stickBase: HTMLElement;
   private stickKnob: HTMLElement;
   private swingBtn: HTMLElement;
+  private act2Btn: HTMLElement;
+  private jumpBtn: HTMLElement;
   private stickId = -1;
   private stickOrigin = { x: 0, y: 0 };
   private lookIds = new Map<number, { x: number; y: number }>();
@@ -35,8 +39,9 @@ export class TouchControls {
     this.root.className = 'hidden';
     this.root.innerHTML = `
       <div id="stick-base"><div id="stick-knob"></div></div>
-      <button id="t-swing" aria-label="Swing hammer">SWING</button>
+      <button id="t-swing" aria-label="Use tool">SWING</button>
       <button id="t-jump" aria-label="Jump">JUMP</button>
+      <button id="t-act2" class="hidden" aria-label="Second action">BOOM</button>
       <button id="t-pause" aria-label="Pause">II</button>`;
     document.body.appendChild(this.root);
     this.stickBase = this.root.querySelector('#stick-base')!;
@@ -52,7 +57,21 @@ export class TouchControls {
       e.stopPropagation();
       h.jump();
     });
+    this.act2Btn = this.root.querySelector('#t-act2')!;
+    this.act2Btn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      h.action2();
+    });
+    this.jumpBtn = this.root.querySelector('#t-jump')!;
     this.root.querySelector('#t-pause')!.addEventListener('click', () => h.pause());
+  }
+
+  /** Label the buttons for the selected tool. */
+  setTool(action: string, action2: string | undefined, onFoot: boolean): void {
+    this.swingBtn.textContent = action;
+    this.act2Btn.textContent = action2 ?? '';
+    this.act2Btn.classList.toggle('hidden', !action2);
+    this.jumpBtn.classList.toggle('hidden', !onFoot);
   }
 
   show(on: boolean): void {
@@ -71,7 +90,7 @@ export class TouchControls {
 
   private down(e: PointerEvent): void {
     const t = e.target as HTMLElement;
-    if (t.id === 't-jump' || t.id === 't-pause') return;
+    if (t.id === 't-jump' || t.id === 't-pause' || t.id === 't-act2') return;
     e.preventDefault();
     if (t.id === 't-swing') {
       if (this.swingId !== -1) return;
