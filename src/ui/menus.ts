@@ -1,0 +1,160 @@
+import {
+  CHARGE_COST,
+  EQUIPMENT,
+  JOBS,
+  carePointCost,
+  equip,
+  jobStatus,
+  type JobDef,
+  type JobResult,
+  type Save,
+  type ToolId,
+} from '../game/career';
+
+const $ = (id: string) => document.getElementById(id)!;
+const PANELS = ['start', 'board', 'briefing', 'paused', 'results'];
+
+export function money(n: number): string {
+  const s = '$' + Math.abs(Math.round(n)).toLocaleString('en-US');
+  return n < 0 ? '−' + s : s;
+}
+
+export function clock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
+}
+
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+export interface MenuHandlers {
+  takeJob(job: JobDef): void;
+  buy(id: ToolId): void;
+  startJob(job: JobDef, bring: ToolId[]): void;
+  board(): void;
+}
+
+/** The career screens: job board with the equipment shop, the job briefing and the results. */
+export class Menus {
+  constructor(private h: MenuHandlers) {
+    $('brief-back-btn').addEventListener('click', () => h.board());
+    $('retry-btn').addEventListener('click', () => h.board());
+  }
+
+  /** Show one full-screen panel (or none). */
+  show(id: string | null): void {
+    for (const p of PANELS) $(p).classList.toggle('hidden', p !== id);
+  }
+
+  showBoard(save: Save): void {
+    $('cash').textContent = money(save.cash);
+    $('cash').style.color = save.cash < 0 ? 'var(--bad)' : '';
+    $('debt-note').classList.toggle('hidden', save.cash >= 0);
+    const list = $('job-list');
+    list.innerHTML = '';
+    for (const job of JOBS) {
+      const st = jobStatus(job, save);
+      const best = save.best[job.id];
+      const el = document.createElement('div');
+      el.className = 'job' + (st.ok ? '' : ' locked');
+      el.innerHTML = `
+        <div class="t">${esc(job.title)}${best ? `<span class="best">${best.letter}</span>` : ''}</div>
+        <div class="m">${esc(job.location)} &middot; pays <b>${money(job.fee)}</b> &middot; ${clock(job.timeLimit)}</div>
+        <div class="m">${st.ok ? 'Hazards: ' + esc(job.hazards) : esc(st.why)}</div>`;
+      const b = document.createElement('button');
+      b.textContent = st.ok ? (best ? 'Again' : 'View') : 'Locked';
+      b.disabled = !st.ok;
+      b.addEventListener('click', () => this.h.takeJob(job));
+      el.appendChild(b);
+      list.appendChild(el);
+    }
+    const shop = $('shop-list');
+    shop.innerHTML = '';
+    for (const e of EQUIPMENT) {
+      const owned = save.owned.includes(e.id);
+      const el = document.createElement('div');
+      el.className = 'equip' + (!owned && save.cash < e.price ? ' locked' : '');
+      el.innerHTML = `
+        <div class="t">${esc(e.name)}</div>
+        <div class="m">Good for: ${esc(e.good)} &middot; Weak: ${esc(e.weak)}</div>
+        <div class="m">${owned ? 'Owned' : money(e.price)} &middot; ${money(e.perJob)} per job for fuel and transport</div>`;
+      const b = document.createElement('button');
+      b.textContent = owned ? 'Owned' : 'Buy';
+      b.disabled = owned || save.cash < e.price;
+      if (!owned) b.addEventListener('click', () => this.h.buy(e.id));
+      el.appendChild(b);
+      shop.appendChild(el);
+    }
+    this.show('board');
+  }
+
+  showBriefing(job: JobDef, save: Save): void {
+    $('brief-loc').textContent = job.location;
+    $('brief-title').textContent = job.title;
+    $('brief-text').textContent = job.brief;
+    const care = carePointCost(job.fee);
+    $('brief-terms').innerHTML = [
+      row('Fee (paid once at least half of it is down)', money(job.fee)),
+      row('Time limit', clock(job.timeLimit)),
+      row('Hazards', esc(job.hazards)),
+      row('Client suggests', esc(job.suggest)),
+      row('Grading', `50 demolished &middot; 40 no damage (&minus;1 per ${money(care)}) &middot; 10 on time`),
+    ].join('');
+    const bring = $('bring');
+    bring.innerHTML = '';
+    const boxes: { id: ToolId; box: HTMLInputElement }[] = [];
+    for (const id of save.owned) {
+      const e = equip(id);
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = true;
+      const extra = id === 'charges' ? ` + ${money(CHARGE_COST)} per charge` : '';
+      label.append(box);
+      label.insertAdjacentHTML('beforeend', `<span>${esc(e.name)}</span><span>${money(e.perJob)}${extra}</span>`);
+      bring.appendChild(label);
+      boxes.push({ id, box });
+    }
+    const start = $('job-start-btn') as HTMLButtonElement;
+    const refresh = () => {
+      const picked = boxes.filter((b) => b.box.checked);
+      const cost = picked.reduce((n, b) => n + equip(b.id).perJob, 0);
+      start.disabled = !picked.length;
+      start.textContent = picked.length ? `Start the job (supplies ${money(cost)})` : 'Bring at least one tool';
+    };
+    boxes.forEach((b) => b.box.addEventListener('change', refresh));
+    refresh();
+    start.onclick = () => {
+      const picked = boxes.filter((b) => b.box.checked).map((b) => b.id);
+      if (picked.length) this.h.startJob(job, picked);
+    };
+    this.show('briefing');
+  }
+
+  showResults(r: JobResult): void {
+    $('results-title').textContent = `${r.job.title} · job complete`;
+    $('grade-letter').textContent = r.letter;
+    $('grade-score').innerHTML = `${r.total} / 100<small>${r.newBest ? 'New best for this job · ' : ''}Finished in ${clock(r.elapsed)}</small>`;
+    $('grade-table').innerHTML = [
+      row(`Building demolished (${Math.floor(r.demolished * 100)}%)`, `${r.demolishPoints} / 50`),
+      row('Nothing else damaged', `${r.carePoints} / 40`),
+      row(`Within the time limit (${clock(r.job.timeLimit)})`, `${r.timePoints} / 10`),
+    ].join('');
+    const fee = r.demolished >= 0.5 ? r.job.fee : 0;
+    const lines = [row(fee ? 'Contract fee' : 'Contract fee (less than half demolished: not paid)', money(fee), 'pos')];
+    for (const s of r.supplies) lines.push(row(esc(s.label), money(-s.cost), 'neg'));
+    for (const d of r.damage) lines.push(row(`${esc(d.label)} (${d.voxels.toLocaleString('en-US')} voxels)`, money(-d.cost), 'neg'));
+    if (!r.damage.length) lines.push(row('Damage', '$0'));
+    lines.push(`<tr class="total"><td>Profit</td><td class="${r.profit < 0 ? 'neg' : 'pos'}">${money(r.profit)}</td></tr>`);
+    lines.push(row('Cash now', money(r.cashAfter), r.cashAfter < 0 ? 'neg' : ''));
+    $('bill-table').innerHTML = lines.join('');
+    const notes: string[] = [];
+    if (r.unlocked.length) notes.push(`Unlocked: ${r.unlocked.join(', ')}.`);
+    if (r.cashAfter < 0) notes.push('You are in debt: only small jobs until you pay it off.');
+    $('results-note').textContent = notes.join(' ');
+    this.show('results');
+  }
+}
+
+function row(a: string, b: string, cls = ''): string {
+  return `<tr><td>${a}</td><td class="${cls}">${b}</td></tr>`;
+}

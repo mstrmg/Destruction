@@ -192,6 +192,12 @@ abstract class Vehicle implements Tool {
     return { x, z };
   }
 
+  /** Park the machine at the nearest clear spot to (x, z). */
+  bringTo(x: number, z: number, yaw: number): void {
+    const spot = this.findClearSpot(x, z, yaw);
+    this.relocate(spot.x, spot.z, yaw);
+  }
+
   relocate(x: number, z: number, yaw: number): void {
     const p = { x, y: this.spec.height / 2 + 0.03, z };
     this.body.setTranslation(p, true);

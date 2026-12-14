@@ -16,7 +16,8 @@
       <div id="crosshair"><div id="charge"></div></div>
       <div id="topbar">
         <div class="stat"><span class="label" id="tool-label">Sledgehammer</span><span id="tool-status">Ready</span></div>
-        <div class="stat"><span class="label">Map wrecked</span><span id="demolished">0%</span></div>
+        <div class="stat career-only" id="timer-stat"><span class="label">Time</span><span id="timer">0:00</span></div>
+        <div class="stat"><span class="label" id="demolished-label">Map wrecked</span><span id="demolished">0%</span></div>
         <div class="stat" id="damage-stat"><span class="label">Damage</span><span id="damage">$0</span></div>
       </div>
       <div id="toolbar"></div>
@@ -29,20 +30,44 @@
 
     <div id="start" class="panel-wrap">
       <div class="panel">
-        <div class="eyebrow">Wrecking Day &middot; Sandbox</div>
-        <h1>Test town</h1>
-        <p class="lead">Every machine, every building, no clock. Knock anything down and see how it falls.</p>
-        <table class="terms">
-          <tr><td><b>1</b> Sledgehammer</td><td>hold to wind up, let go to hit</td></tr>
-          <tr><td><b>2</b> Charges</td><td>click to stick, <b>F</b> to blow</td></tr>
-          <tr><td><b>3</b> Mini excavator</td><td>aim the bucket, hold to dig</td></tr>
-          <tr><td><b>4</b> Excavator</td><td>bigger reach, digs faster</td></tr>
-          <tr><td><b>5</b> Wrecking ball</td><td>look to aim the boom, click to swing</td></tr>
-          <tr><td><b>T</b> / pause menu</td><td>jump to the next building</td></tr>
-        </table>
-        <p class="tip">Sites: shed, garage, farmhouse, grain silo, warehouse, apartment block and a smokestack. Damage to cars and fences is still counted.</p>
+        <div class="eyebrow">Wrecking Day</div>
+        <h1>Demolition, done right</h1>
+        <p class="lead">Run a small wrecking business. Take jobs, bring the right machines, knock the building down without touching anything else, and get paid.</p>
+        <p class="tip" id="career-summary"></p>
         <p class="tip touch-only rotate-tip">Best played with your phone sideways.</p>
-        <button id="start-btn" disabled>Loading&hellip;</button>
+        <button id="career-btn" disabled>Loading&hellip;</button>
+        <button id="start-btn" class="secondary" disabled>Sandbox: every machine, no clock</button>
+      </div>
+    </div>
+
+    <div id="board" class="panel-wrap hidden">
+      <div class="panel wide">
+        <div class="board-head">
+          <div><div class="eyebrow">Job board</div><h2>Pick a job</h2></div>
+          <div class="cash"><span class="label">Cash</span><span id="cash">$0</span></div>
+        </div>
+        <p class="tip warn hidden" id="debt-note">You're in debt. Only small jobs are offered until you're back above $0.</p>
+        <div id="job-list"></div>
+        <h3>Equipment</h3>
+        <div id="shop-list"></div>
+        <div class="row-btns">
+          <button id="board-menu-btn" class="secondary">Main menu</button>
+          <button id="career-reset-btn" class="secondary">Start the business over</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="briefing" class="panel-wrap hidden">
+      <div class="panel">
+        <div class="eyebrow" id="brief-loc"></div>
+        <h1 id="brief-title"></h1>
+        <p class="lead" id="brief-text"></p>
+        <table class="terms" id="brief-terms"></table>
+        <h3>Bring</h3>
+        <div id="bring"></div>
+        <p class="tip" id="brief-tip">Tip: walk the site first and spot what must not be damaged.</p>
+        <button id="job-start-btn">Start the job</button>
+        <button id="brief-back-btn" class="secondary">Back to the job board</button>
       </div>
     </div>
 
@@ -50,14 +75,16 @@
       <div class="panel small wide">
         <h2>Paused</h2>
         <button id="resume-btn">Resume</button>
-        <div id="sites"></div>
-        <button id="reset-btn" class="secondary">Reset the map</button>
+        <div class="sandbox-only" id="sites"></div>
+        <button id="reset-btn" class="secondary sandbox-only">Reset the map</button>
+        <button id="finish-btn" class="secondary career-only">Finish the job now</button>
+        <button id="menu-btn" class="secondary sandbox-only">Main menu</button>
       </div>
     </div>
 
     <div id="results" class="panel-wrap hidden">
       <div class="panel">
-        <div class="eyebrow">Job complete</div>
+        <div class="eyebrow" id="results-title">Job complete</div>
         <div id="grade-row">
           <div id="grade-letter">B</div>
           <div id="grade-score"></div>
@@ -65,7 +92,8 @@
         <table class="terms" id="grade-table"></table>
         <h3>Bill</h3>
         <table class="terms" id="bill-table"></table>
-        <button id="retry-btn">Try again</button>
+        <p class="tip" id="results-note"></p>
+        <button id="retry-btn">Back to the job board</button>
       </div>
     </div>
 

@@ -1,4 +1,3 @@
-import type { JobResult } from '../game/job';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -13,19 +12,18 @@ export class Hud {
   private hurtTimer = 0;
 
   ready(): void {
-    const b = $('start-btn') as HTMLButtonElement;
-    b.disabled = false;
-    b.textContent = 'Start';
+    ($('start-btn') as HTMLButtonElement).disabled = false;
+    const c = $('career-btn') as HTMLButtonElement;
+    c.disabled = false;
+    c.textContent = 'Career: open the job board';
   }
 
   showPlaying(): void {
-    $('start').classList.add('hidden');
-    $('paused').classList.add('hidden');
     $('hud').classList.remove('hidden');
   }
 
-  showPaused(): void {
-    $('paused').classList.remove('hidden');
+  hide(): void {
+    $('hud').classList.add('hidden');
   }
 
   update(s: { demolished: number; damage: number; charge: number; status: string }): void {
@@ -53,10 +51,15 @@ export class Hud {
     });
   }
 
+  /** Show only the tools you have with you. */
+  setAvailable(ok: boolean[]): void {
+    $('toolbar').querySelectorAll('button').forEach((b, j) => b.classList.toggle('hidden', !ok[j]));
+  }
+
   setTool(i: number, label: string, hint: string): void {
     $('toolbar').querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', i === j));
     $('tool-label').textContent = label;
-    $('hint').innerHTML = `${hint} &middot; <b>1-5</b> tools &middot; <b>T</b> next site &middot; <b>F3</b> stats`;
+    $('hint').innerHTML = `${hint} &middot; <b>1-5</b> tools &middot; <b>F3</b> stats`;
   }
 
   /** Teleport buttons in the pause menu. */
@@ -103,27 +106,18 @@ export class Hud {
     $('stats').textContent = text;
   }
 
-  showResults(r: JobResult): void {
-    $('hud').classList.add('hidden');
-    $('paused').classList.add('hidden');
-    $('results').classList.remove('hidden');
-    $('grade-letter').textContent = r.letter;
-    const mm = Math.floor(r.elapsed / 60);
-    const ss = Math.floor(r.elapsed % 60).toString().padStart(2, '0');
-    $('grade-score').innerHTML = `${r.total} / 100<small>Finished in ${mm}:${ss}</small>`;
-    $('grade-table').innerHTML = [
-      row(`Shed demolished (${Math.floor(r.demolished * 100)}%)`, `${r.demolishPoints} / 50`),
-      row('Nothing else damaged', `${r.carePoints} / 40`),
-      row('Within time limit', `${r.timePoints} / 10`),
-    ].join('');
-    const lines = [row('Contract fee', money(r.fee), 'pos'), row('Supplies', money(-r.supplies), 'neg')];
-    for (const d of r.damage) lines.push(row(`${d.label} (${d.voxels} voxels)`, money(-d.cost), 'neg'));
-    if (!r.damage.length) lines.push(row('Damage', '$0'));
-    lines.push(`<tr class="total"><td>Profit</td><td class="${r.profit < 0 ? 'neg' : 'pos'}">${money(r.profit)}</td></tr>`);
-    $('bill-table').innerHTML = lines.join('');
+  /** Job clock: counts down, then shows time over in red. Null hides it. */
+  setTimer(elapsed: number, limit: number): void {
+    const left = limit - elapsed;
+    const t = Math.floor(Math.abs(left));
+    const txt = `${left < 0 ? '+' : ''}${Math.floor(t / 60)}:${(t % 60).toString().padStart(2, '0')}`;
+    const el = $('timer');
+    if (el.textContent !== txt) el.textContent = txt;
+    el.classList.toggle('over', left < 0);
+    el.style.color = left >= 0 && left < 30 ? 'var(--bad)' : '';
   }
-}
 
-function row(a: string, b: string, cls = ''): string {
-  return `<tr><td>${a}</td><td class="${cls}">${b}</td></tr>`;
+  setDemolishedLabel(text: string): void {
+    $('demolished-label').textContent = text;
+  }
 }

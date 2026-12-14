@@ -16,6 +16,15 @@ export class VoxelGrid {
   readonly part: Uint8Array;
   count = 0;
 
+  /** Empty every cell. */
+  clearAll(): void {
+    this.mat.fill(0);
+    this.hp.fill(0);
+    this.tag.fill(0);
+    this.part.fill(0);
+    this.count = 0;
+  }
+
   constructor(
     readonly sx: number,
     readonly sy: number,

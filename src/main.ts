@@ -12,6 +12,8 @@ import { Audio } from './fx/audio';
 import { Player } from './player/player';
 import { TouchControls, isTouchDevice } from './ui/touch';
 import { JobTracker, SHED_JOB } from './game/job';
+import { CHARGE_COST, equip, gradeJob, loadSave, resetSave, writeSave, type JobDef, type Save, type ToolId } from './game/career';
+import { Menus, money } from './ui/menus';
 import { Tag, matColor, matDef } from './voxel/materials';
 import { Hud } from './ui/hud';
 import type { Cause } from './sim/destruction';
@@ -21,7 +23,19 @@ import { ChargesTool } from './tools/charges';
 import { CraneTool, ExcavatorTool } from './tools/vehicles';
 const params = new URLSearchParams(location.search);
 
-type Mode = 'loading' | 'briefing' | 'playing' | 'paused';
+type Mode = 'loading' | 'menu' | 'playing' | 'paused';
+
+/** Neighbouring buildings damaged during a job, billed per voxel. */
+const NEIGHBOUR_VOXEL_COST = 8;
+
+interface ActiveJob {
+  def: JobDef;
+  site: Destruction;
+  bring: ToolId[];
+  /** Voxels already down on every other site when the job started. */
+  baseline: number[];
+  chargesAtStart: number;
+}
 
 class Game {
   stage: Stage;
@@ -37,6 +51,13 @@ class Game {
   toolIndex = 0;
   private siteCursor = 0;
   private totalTargets = 0;
+  /** Which tools can be picked right now (all in the sandbox; what you brought on a job). */
+  private available: boolean[] = [];
+  session: 'sandbox' | 'career' = 'sandbox';
+  save: Save = loadSave();
+  activeJob: ActiveJob | null = null;
+  menus!: Menus;
+  private neighbourCache = { voxels: 0, cost: 0 };
   /** Every voxel site on the map; [0] is the shed lot. */
   readonly sites: Destruction[] = [];
   /** Phone/tablet play: on-screen controls instead of mouse and pointer lock. */
@@ -129,12 +150,19 @@ class Game {
 
     this.bindInput();
     if (this.touch) this.setupTouch();
-    this.mode = 'briefing';
+    this.mode = 'menu';
+    this.menus = new Menus({
+      takeJob: (job) => this.menus.showBriefing(job, this.save),
+      buy: (id) => this.buy(id),
+      startJob: (job, bring) => this.startJob(job, bring),
+      board: () => this.showBoard(),
+    });
+    this.refreshStartPanel();
     this.hud.ready();
     // Settle physics once so the first frame isn't a hitch.
     this.physics.world.step(this.physics.events);
     this.player.update(0, false);
-    if (params.has('test')) this.startPlaying(false);
+    if (params.has('test')) this.startSandbox(false);
   }
 
   private setupTouch(): void {
@@ -178,16 +206,35 @@ class Game {
 
   private bindInput(): void {
     const canvas = this.stage.renderer.domElement;
-    document.getElementById('start-btn')!.addEventListener('click', () => this.startPlaying(true));
-    document.getElementById('resume-btn')!.addEventListener('click', () => this.resume());
-    document.getElementById('reset-btn')!.addEventListener('click', () => location.reload());
+    const on = (id: string, f: () => void) => document.getElementById(id)!.addEventListener('click', f);
+    on('start-btn', () => this.startSandbox(true));
+    on('career-btn', () => {
+      this.audio.start();
+      this.showBoard();
+    });
+    on('resume-btn', () => this.resume());
+    on('reset-btn', () => {
+      this.resetSites();
+      this.resume();
+    });
+    on('menu-btn', () => this.mainMenu());
+    on('finish-btn', () => this.finishJob());
+    on('board-menu-btn', () => this.mainMenu());
+    on('career-reset-btn', () => {
+      if (!confirm('Start the business over? Your cash, equipment and grades will be wiped.')) return;
+      this.save = resetSave();
+      this.showBoard();
+    });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener(
       'wheel',
       (e) => {
         if (this.mode !== 'playing' || Math.abs(e.deltaY) < 1) return;
         const n = this.tools.length;
-        this.selectTool((this.toolIndex + (e.deltaY > 0 ? 1 : n - 1)) % n);
+        let i = this.toolIndex;
+        do i = (i + (e.deltaY > 0 ? 1 : n - 1)) % n;
+        while (!this.available[i]);
+        this.selectTool(i);
       },
       { passive: true },
     );
@@ -219,17 +266,28 @@ class Game {
       }
       if (this.mode === 'playing' && !e.repeat) {
         const digit = /^Digit([1-9])$/.exec(e.code);
-        if (digit && +digit[1] <= this.tools.length) this.selectTool(+digit[1] - 1);
+        if (digit && this.available[+digit[1] - 1]) this.selectTool(+digit[1] - 1);
         if (e.code === 'KeyF' || (e.code === 'KeyV' && this.tool.vehicle)) this.tool.secondary?.();
-        if (e.code === 'KeyT') this.teleportNext();
+        if (e.code === 'KeyT' && this.session === 'sandbox') this.teleportNext();
       }
       if (e.code === 'KeyC' && e.shiftKey && this.mode === 'playing') void this.collapseTest();
     });
   }
 
-  startPlaying(lock: boolean): void {
+  /** Into the sandbox: every tool, no clock. */
+  startSandbox(lock: boolean): void {
+    this.session = 'sandbox';
+    this.activeJob = null;
+    document.body.classList.remove('career');
+    this.hud.setDemolishedLabel('Map wrecked');
+    this.setAvailable(this.tools.map(() => true));
+    this.startPlaying(lock);
+  }
+
+  private startPlaying(lock: boolean): void {
     this.audio.start();
     this.mode = 'playing';
+    this.menus.show(null);
     this.hud.showPlaying();
     this.touchUi?.show(true);
     if (this.touch) this.goFullscreen();
@@ -248,14 +306,137 @@ class Game {
     this.mode = 'paused';
     this.tool.release();
     this.touchUi?.show(false);
-    this.hud.showPaused();
+    this.menus.show('paused');
   }
 
   resume(): void {
     this.mode = 'playing';
+    this.menus.show(null);
     this.hud.showPlaying();
     this.touchUi?.show(true);
     if (!this.touch) this.lockPointer();
+  }
+
+  // ------------------------------------------------------------------ career
+
+  private refreshStartPanel(): void {
+    const s = this.save;
+    const done = Object.keys(s.best).length;
+    document.getElementById('career-summary')!.textContent = s.jobsDone
+      ? `Your business: ${money(s.cash)} cash, ${s.owned.length} of 5 machines, ${done} of 7 jobs done.`
+      : 'Start with $500 and a sledgehammer. First job: an old garden shed.';
+  }
+
+  /** Leave whatever is running and go back to the title screen. */
+  mainMenu(): void {
+    this.leavePlay();
+    this.refreshStartPanel();
+    this.menus.show('start');
+  }
+
+  private leavePlay(): void {
+    this.mode = 'menu';
+    this.tool.release();
+    if (this.tool.vehicle) this.selectTool(0);
+    this.touchUi?.show(false);
+    this.hud.hide();
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  showBoard(): void {
+    this.leavePlay();
+    this.session = 'career';
+    document.body.classList.add('career');
+    this.menus.showBoard(this.save);
+  }
+
+  private buy(id: ToolId): void {
+    const e = equip(id);
+    if (this.save.owned.includes(id) || this.save.cash < e.price) return;
+    this.save.cash -= e.price;
+    this.save.owned.push(id);
+    writeSave(this.save);
+    this.audio.cash();
+    this.menus.showBoard(this.save);
+  }
+
+  /** Rebuild every site that has been damaged, so a job starts on fresh buildings. */
+  resetSites(): void {
+    SITES.forEach((spec, i) => {
+      const d = this.sites[i];
+      if (d.touched) d.reset(spec.build);
+    });
+    (this.tools[1] as ChargesTool).clear();
+  }
+
+  startJob(def: JobDef, bring: ToolId[]): void {
+    const idx = SITES.findIndex((s) => s.name === def.site);
+    const spec = SITES[idx];
+    this.resetSites();
+    const view = spec.view!;
+    this.player.teleport(view.x, view.z, view.yaw);
+    // Machines you brought are parked on the road by the site; the rest go back to the yard.
+    let k = 0;
+    this.tools.forEach((t, i) => {
+      if (!(t instanceof ExcavatorTool || t instanceof CraneTool)) return;
+      if (bring.includes(t.id as ToolId)) {
+        const side = k++ % 2 === 0 ? 1 : -1;
+        const along = new Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw));
+        const off = (4 + 5 * Math.floor((k - 1) / 2)) * side;
+        t.bringTo(view.x + along.x * off, view.z + along.z * off, view.yaw);
+      } else t.relocate(70 + i * 9, -30, 0);
+    });
+    this.job = new JobTracker(SHED_JOB);
+    this.activeJob = {
+      def,
+      site: this.sites[idx],
+      bring,
+      baseline: this.sites.map((d) => d.demolishedFraction() * d.targetTotal),
+      chargesAtStart: (this.tools[1] as ChargesTool).detonated,
+    };
+    this.neighbourCache = { voxels: 0, cost: 0 };
+    this.elapsed = 0;
+    this.hud.setDemolishedLabel(`${def.id[0].toUpperCase()}${def.id.slice(1)} down`);
+    this.setAvailable(this.tools.map((t) => bring.includes(t.id as ToolId)));
+    this.startPlaying(true);
+  }
+
+  private setAvailable(ok: boolean[]): void {
+    this.available = ok;
+    this.hud.setAvailable(ok);
+    if (!ok[this.toolIndex]) this.selectTool(ok.indexOf(true));
+    else this.selectTool(this.toolIndex);
+  }
+
+  /** Other buildings knocked about during the job. */
+  private neighbourDamage(): { voxels: number; cost: number } {
+    const j = this.activeJob;
+    if (!j) return { voxels: 0, cost: 0 };
+    let voxels = 0;
+    this.sites.forEach((d, i) => {
+      if (d === j.site || !d.targetTotal) return;
+      voxels += Math.max(0, Math.round(d.demolishedFraction() * d.targetTotal - j.baseline[i]));
+    });
+    return { voxels, cost: voxels * NEIGHBOUR_VOXEL_COST };
+  }
+
+  finishJob(): void {
+    const j = this.activeJob;
+    if (!j) return;
+    const used = (this.tools[1] as ChargesTool).detonated - j.chargesAtStart;
+    const supplies = j.bring.map((id) => ({ label: `${equip(id).name}: fuel and transport`, cost: equip(id).perJob }));
+    if (used) supplies.push({ label: `Charges set off (${used})`, cost: used * CHARGE_COST });
+    const t = this.job;
+    const damage = [];
+    if (t.fenceVoxels) damage.push({ label: 'Fence repairs', voxels: t.fenceVoxels, cost: t.fenceCost });
+    if (t.carVoxels) damage.push({ label: 'Car repairs', voxels: t.carVoxels, cost: t.carCost });
+    const n = this.neighbourDamage();
+    if (n.voxels) damage.push({ label: 'Neighbouring buildings', voxels: n.voxels, cost: n.cost });
+    const result = gradeJob(j.def, this.save, { demolished: j.site.demolishedFraction(), elapsed: this.elapsed, supplies, damage });
+    this.leavePlay();
+    this.activeJob = null;
+    this.audio.cash();
+    this.menus.showResults(result);
   }
 
   get tool(): Tool {
@@ -329,6 +510,7 @@ class Game {
     );
     this.tools[0].select();
     this.hud.setTool(0, this.tools[0].label, this.tools[0].hint);
+    this.available = this.tools.map(() => true);
   }
 
   selectTool(i: number): void {
@@ -460,7 +642,19 @@ class Game {
     this.demolishedTimer -= dt;
     if (this.demolishedTimer <= 0) {
       this.demolishedTimer = 0.25;
-      this.demolishedCache = this.mapWrecked();
+      if (this.activeJob) {
+        this.demolishedCache = this.activeJob.site.demolishedFraction();
+        this.neighbourCache = this.neighbourDamage();
+      } else this.demolishedCache = this.mapWrecked();
+    }
+    if (this.activeJob && active) {
+      const limit = this.activeJob.def.timeLimit;
+      this.hud.setTimer(this.elapsed, limit);
+      // Overtime is allowed (you lose the time points) up to half the limit again.
+      if (this.elapsed > limit * 1.5) {
+        this.hud.toast('Out of time: the client called it', 'info');
+        this.finishJob();
+      }
     }
     const now = performance.now();
     if (this.pendingCarCost && now - this.lastCarToast > 400) {
@@ -475,7 +669,7 @@ class Game {
     }
     this.hud.update({
       demolished: this.demolishedCache,
-      damage: this.job.damageTotal,
+      damage: this.job.damageTotal + this.neighbourCache.cost,
       charge: this.tool.charge?.() ?? 0,
       status: this.tool.status?.() ?? 'Ready',
     });

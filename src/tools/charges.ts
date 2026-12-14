@@ -84,6 +84,8 @@ export class ChargesTool implements Tool {
   private flash: PointLight;
   private flashT = 0;
   private blink = 0;
+  /** Charges set off so far (billed per job). */
+  detonated = 0;
 
   constructor(private ctx: ToolContext) {
     this.sprite = new HammerSprite(ctx.overlay, CHARGE_LOOK);
@@ -137,6 +139,7 @@ export class ChargesTool implements Tool {
     this.anim = -0.001;
     this.ctx.audio.arm();
     for (const c of this.placed) {
+      this.detonated++;
       this.fuse.push(c.mesh.position.clone());
       this.ctx.scene.remove(c.mesh);
     }
@@ -221,6 +224,13 @@ export class ChargesTool implements Tool {
       ctx.player.knockback(away.normalize(), (5 - pd) * 2.2);
       ctx.hud.hurt();
     }
+  }
+
+  /** Take back every placed charge (new job). */
+  clear(): void {
+    for (const c of this.placed) this.ctx.scene.remove(c.mesh);
+    this.placed = [];
+    this.fuse = [];
   }
 
   /** Placed charges (for tests). */

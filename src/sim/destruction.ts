@@ -105,6 +105,8 @@ export class Destruction {
   /** Debug: the most heavily loaded shed voxels from the last `checkLoads(false)`. */
   lastOverloaded: { x: number; y: number; z: number; mat: number; ratio: number; load: number }[] = [];
   targetTotal = 0;
+  /** Set once anything on this site breaks or falls; cleared by reset(). */
+  touched = false;
   /** Spawn debris for a destroyed voxel. Set by the game. */
   spawnDebris: (pos: Vector3, mat: number, vel?: Vector3) => void = () => {};
 
@@ -181,6 +183,7 @@ export class Destruction {
     const i = g.idx(x, y, z);
     const m = g.mat[i];
     if (!m) return;
+    this.touched = true;
     const tag = g.tag[i];
     const pos = this.world.cellCenter(x, y, z, new Vector3());
     g.clearAt(i);
@@ -514,6 +517,7 @@ export class Destruction {
     // Cells can be broken while queued (a dig or a blast between frames).
     cells = cells.filter((i) => this.world.grid.mat[i] !== 0);
     if (!cells.length) return;
+    this.touched = true;
     const g = this.world.grid;
     const c = this.c3;
     let minX = 1e9,
@@ -590,6 +594,21 @@ export class Destruction {
     livePieces++;
     this.parent.add(p.group);
     return p;
+  }
+
+  /** Put the site back as built: drop every piece and rebuild the grid from scratch. */
+  reset(build: (g: VoxelGrid) => void): void {
+    for (const p of [...this.pieces]) this.removePiece(p);
+    this.queue.length = 0;
+    this.pending.fill(0);
+    this.seeds.length = 0;
+    this.loadSeeds = false;
+    const g = this.world.grid;
+    g.clearAll();
+    build(g);
+    this.world.buildAll();
+    this.countTargets();
+    this.touched = false;
   }
 
   private removePiece(p: Piece): void {

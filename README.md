@@ -3,8 +3,17 @@
 A first-person voxel demolition game. You run a small wrecking business: tear the
 building down, don't touch anything else, get graded and paid.
 
-Right now it is a **sandbox test town**: every building and every machine is available,
-with no clock, money or job board yet. Those come back once the tools feel right.
+There are two ways to play from the title screen:
+
+- **Career**: start with $500 and a sledgehammer. Pick a job from the job board, choose
+  which of your machines to bring (each costs fuel and transport), knock the building down
+  and get graded out of 100 (50 for how much came down, full marks at 95%; 40 for leaving
+  everything else alone; 10 for finishing in time) and paid: fee minus supplies minus
+  damage. The fee is only paid once at least half the building is down. Grades S/A/B/C/D/F;
+  each job unlocks with a C or B on the one before. Spend the profit on machines in the
+  equipment list. Damaged cars, fences and neighbouring buildings are billed. While you're in
+  debt only the small jobs (shed, garage) are offered. Progress is saved in the browser.
+- **Sandbox**: every machine, no clock, jump between buildings with T.
 
 - Buildings: garden shed, garage, two-storey farmhouse, grain silo, warehouse, apartment
   block and a brick smokestack, each on its own lot along a street, plus cars and fences.
