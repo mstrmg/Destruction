@@ -21,6 +21,7 @@
         <div class="stat" id="damage-stat"><span class="label">Damage</span><span id="damage">$0</span></div>
       </div>
       <div id="toolbar"></div>
+      <button id="finish-quick" class="career-only hidden">Finish job</button>
       <div id="toasts"></div>
       <div id="hint" class="mouse-only"></div>
       <div id="hint-touch" class="touch-only">Left thumb: move or drive &middot; drag right side: look &middot; tap a tool at the top to switch</div>
@@ -66,8 +67,10 @@
         <h3>Bring</h3>
         <div id="bring"></div>
         <p class="tip" id="brief-tip">Tip: walk the site first and spot what must not be damaged.</p>
-        <button id="job-start-btn">Start the job</button>
-        <button id="brief-back-btn" class="secondary">Back to the job board</button>
+        <div class="row-btns sticky-foot">
+          <button id="brief-back-btn" class="secondary">Back</button>
+          <button id="job-start-btn">Start the job</button>
+        </div>
       </div>
     </div>
 
@@ -93,7 +96,7 @@
         <h3>Bill</h3>
         <table class="terms" id="bill-table"></table>
         <p class="tip" id="results-note"></p>
-        <button id="retry-btn">Back to the job board</button>
+        <div class="sticky-foot"><button id="retry-btn">Back to the job board</button></div>
       </div>
     </div>
 

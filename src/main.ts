@@ -94,7 +94,9 @@ class Game {
   }
 
   async init(): Promise<void> {
+    const t0 = performance.now();
     this.physics = await Physics.create();
+    if (params.has('timing')) console.log(`[timing] physics ${(performance.now() - t0).toFixed(0)} ms`);
     const opaque = createVoxelMaterial();
     const glass = createGlassMaterial();
     const scene = this.stage.scene;
@@ -134,8 +136,11 @@ class Game {
     };
     for (const spec of SITES) {
       const world = new StaticWorld(this.physics, opaque, glass, spec.size, spec.origin, spec.name);
+      const tb = performance.now();
       spec.build(world.grid);
+      const tm = performance.now();
       world.buildAll();
+      if (params.has('timing')) console.log(`[timing] ${spec.name}: build ${(tm - tb).toFixed(0)} ms, meshes ${(performance.now() - tm).toFixed(0)} ms`);
       scene.add(world.group);
       const d = new Destruction(this.physics, world, scene, opaque, glass, listener);
       d.countTargets();
@@ -162,6 +167,7 @@ class Game {
 
     this.bindInput();
     if (this.touch) this.setupTouch();
+    if (params.has('timing')) console.log(`[timing] init total ${(performance.now() - t0).toFixed(0)} ms`);
     this.mode = 'menu';
     this.menus = new Menus({
       takeJob: (job) => this.menus.showBriefing(job, this.save),
@@ -233,6 +239,11 @@ class Game {
     });
     on('menu-btn', () => this.mainMenu());
     on('finish-btn', () => this.finishJob());
+    const quick = document.getElementById('finish-quick')!;
+    quick.addEventListener('pointerdown', (e) => e.stopPropagation());
+    quick.addEventListener('click', () => {
+      if (this.mode === 'playing') this.finishJob();
+    });
     on('board-menu-btn', () => this.mainMenu());
     on('career-reset-btn', () => {
       if (!confirm('Start the business over? Your cash, equipment and grades will be wiped.')) return;
@@ -283,6 +294,7 @@ class Game {
         if (digit && this.available[+digit[1] - 1]) this.selectTool(+digit[1] - 1);
         if (e.code === 'KeyF' || (e.code === 'KeyV' && this.tool.vehicle)) this.tool.secondary?.();
         if (e.code === 'KeyT' && this.session === 'sandbox') this.teleportNext();
+        if (e.code === 'Enter' && this.activeJob && this.demolishedCache >= 0.5) this.finishJob();
       }
       if (e.code === 'KeyC' && e.shiftKey && this.mode === 'playing') void this.collapseTest();
     });
@@ -435,6 +447,8 @@ class Game {
     };
     for (const t of this.tools) t.power = toolPower(t.id as ToolId, this.save);
     this.neighbourCache = { voxels: 0, cost: 0 };
+    this.demolishedCache = 0;
+    document.getElementById('finish-quick')!.className = 'career-only hidden';
     this.elapsed = 0;
     this.hud.setDemolishedLabel(`${def.id[0].toUpperCase()}${def.id.slice(1)} down`);
     this.setAvailable(this.tools.map((t) => bring.includes(t.id as ToolId)));
@@ -685,6 +699,15 @@ class Game {
       if (this.activeJob) {
         this.demolishedCache = this.activeJob.site.demolishedFraction();
         this.neighbourCache = this.neighbourDamage();
+        // Once it's paid for, offer a quick finish; at full marks, say so.
+        const quick = document.getElementById('finish-quick')!;
+        quick.classList.toggle('hidden', this.demolishedCache < 0.5);
+        const full = this.demolishedCache >= 0.95;
+        if (full && !quick.classList.contains('ready')) {
+          this.hud.toast(`${this.activeJob.def.title} is down! Finish the job when you're ready${this.touch ? '' : ' (Enter)'}`, 'info');
+          this.audio.cash();
+        }
+        quick.classList.toggle('ready', full);
       } else this.demolishedCache = this.mapWrecked();
     }
     if (this.activeJob && active) {
