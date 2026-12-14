@@ -11,6 +11,13 @@ export class Audio {
   private lastPlay = new Map<string, number>();
   private alarmUntil = 0;
   private alarmNode: OscillatorNode | null = null;
+  private volume = 0.8;
+
+  /** Master volume, 0–1 (the mix was balanced at 0.75 of full gain). */
+  setVolume(v: number): void {
+    this.volume = v;
+    if (this.ctx) this.master.gain.setTargetAtTime(0.75 * v, this.ctx.currentTime, 0.05);
+  }
 
   /** Must be called from a user gesture. */
   start(): void {
@@ -21,7 +28,7 @@ export class Audio {
     const ctx = new AudioContext();
     this.ctx = ctx;
     this.master = ctx.createGain();
-    this.master.gain.value = 0.6;
+    this.master.gain.value = 0.75 * this.volume;
     const comp = ctx.createDynamicsCompressor();
     this.master.connect(comp).connect(ctx.destination);
     const len = ctx.sampleRate * 1.5;

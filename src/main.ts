@@ -15,6 +15,7 @@ import { JobTracker, SHED_JOB } from './game/job';
 import { CHARGE_COST, UPGRADES, equip, gradeJob, loadSave, repairCost, resetSave, toolPower, upgradeCost, writeSave, type JobDef, type Save, type ToolId } from './game/career';
 import { Menus, money } from './ui/menus';
 import { SiteMarkers } from './ui/siteMarkers';
+import { loadSettings, saveSettings, type QualityPref } from './game/settings';
 import { Tag, matColor, matDef } from './voxel/materials';
 import { Hud } from './ui/hud';
 import type { Cause } from './sim/destruction';
@@ -78,6 +79,11 @@ class Game {
   private demolishedTimer = 0;
   private frameTimes: number[] = [];
   private qualityChecked = false;
+  settings = loadSettings();
+  /** Panel to return to when the settings panel closes. */
+  private settingsFrom = 'start';
+  /** First-job tips: which one is up and how long it has shown. */
+  private coach: { step: number; t: number } | null = null;
   private playTime = 0;
   private lastCarToast = 0;
   private lastCloud = 0;
@@ -182,6 +188,7 @@ class Game {
     });
     this.refreshStartPanel();
     this.hud.ready();
+    this.applySettings();
     // Settle physics once so the first frame isn't a hitch.
     this.physics.world.step(this.physics.events);
     this.player.update(0, false);
@@ -241,6 +248,34 @@ class Game {
       this.resume();
     });
     on('menu-btn', () => this.mainMenu());
+    on('settings-btn', () => this.openSettings('start'));
+    on('pause-settings-btn', () => this.openSettings('paused'));
+    on('settings-done', () => this.menus.show(this.settingsFrom));
+    document.querySelectorAll<HTMLButtonElement>('#set-quality button').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.settings.quality = b.dataset.q as QualityPref;
+        this.applySettings();
+        this.syncSettingsPanel();
+      }),
+    );
+    const sens = document.getElementById('set-sens') as HTMLInputElement;
+    sens.addEventListener('input', () => {
+      this.settings.sens = +sens.value;
+      this.applySettings();
+      this.syncSettingsPanel();
+    });
+    const vol = document.getElementById('set-vol') as HTMLInputElement;
+    vol.addEventListener('input', () => {
+      this.settings.volume = +vol.value;
+      this.applySettings();
+      this.syncSettingsPanel();
+    });
+    vol.addEventListener('change', () => this.audio.place());
+    on('tips-reset', () => {
+      this.settings.tipsSeen = false;
+      this.applySettings();
+      this.hud.toast('Tips will show on your next job', 'info');
+    });
     on('finish-btn', () => this.finishJob());
     const quick = document.getElementById('finish-quick')!;
     quick.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -289,7 +324,8 @@ class Game {
         this.hud.toggleStats();
       }
       if (e.code === 'KeyG' && this.mode === 'playing') {
-        this.stage.setQuality(this.stage.quality === 'high' ? 'low' : 'high');
+        this.settings.quality = this.stage.quality === 'high' ? 'low' : 'high';
+        this.applySettings();
         this.hud.toast(`Graphics: ${this.stage.quality}`, 'info');
       }
       if (this.mode === 'playing' && !e.repeat) {
@@ -333,10 +369,91 @@ class Game {
     }
   }
 
+  private openSettings(from: string): void {
+    this.settingsFrom = from;
+    this.syncSettingsPanel();
+    this.menus.show('settings');
+  }
+
+  private syncSettingsPanel(): void {
+    const s = this.settings;
+    document.querySelectorAll<HTMLButtonElement>('#set-quality button').forEach((b) => b.classList.toggle('on', b.dataset.q === s.quality));
+    (document.getElementById('set-sens') as HTMLInputElement).value = String(s.sens);
+    (document.getElementById('set-vol') as HTMLInputElement).value = String(s.volume);
+    document.getElementById('set-sens-val')!.textContent = `${s.sens.toFixed(1)}×`;
+    document.getElementById('set-vol-val')!.textContent = `${Math.round(s.volume * 100)}%`;
+    const auto = s.quality === 'auto' ? ` (now ${this.stage.quality})` : '';
+    document.getElementById('set-quality-note')!.textContent =
+      `High adds soft shadows in corners and a glow on bright spots. Low runs smoother on phones.${auto}`;
+  }
+
+  /** Push the saved options into the renderer and sound, and store them. */
+  private applySettings(): void {
+    const s = this.settings;
+    const want = s.quality === 'auto' ? (this.qualityChecked ? this.stage.quality : this.touch ? 'low' : 'high') : s.quality;
+    if (want !== this.stage.quality) this.stage.setQuality(want);
+    this.audio.setVolume(s.volume);
+    saveSettings(s);
+  }
+
+  // ------------------------------------------------------------ first-job tips
+
+  private static readonly TIPS: { text: (touch: boolean) => string; until: (g: Game) => boolean }[] = [
+    {
+      text: () => 'The orange label is the building to knock down. Red labels are things you must not damage.',
+      until: (g) => g.coach!.t > 7,
+    },
+    {
+      text: (t) => `Walk up to it. ${t ? 'Hold SWING' : 'Hold the mouse button'} to wind up and let go to hit. Go for the bottom of the walls.`,
+      until: (g) => g.demolishedCache > 0.08 || g.coach!.t > 25,
+    },
+    {
+      text: () => 'Anything left without support falls. Stand clear, and watch where it lands: hitting the car or fence costs you.',
+      until: (g) => g.demolishedCache > 0.3 || g.coach!.t > 20,
+    },
+    {
+      text: () => 'You get paid once half of it is down. Knock down 95% for full marks, then press Finish.',
+      until: (g) => g.demolishedCache > 0.6 || g.coach!.t > 14,
+    },
+  ];
+
+  private updateCoach(dt: number): void {
+    const el = document.getElementById('coach')!;
+    const c = this.coach;
+    document.body.classList.toggle('coaching', !!c && this.mode === 'playing');
+    if (!c || this.mode !== 'playing') {
+      el.classList.add('hidden');
+      return;
+    }
+    c.t += dt;
+    const tip = Game.TIPS[c.step];
+    if (tip.until(this)) {
+      c.step++;
+      c.t = 0;
+      if (c.step >= Game.TIPS.length) {
+        this.coach = null;
+        this.settings.tipsSeen = true;
+        saveSettings(this.settings);
+        el.classList.add('hidden');
+        document.body.classList.remove('coaching');
+        return;
+      }
+    }
+    const text = Game.TIPS[c.step].text(this.touch);
+    if (el.textContent !== text) {
+      el.textContent = text;
+      el.classList.remove('pop');
+      void el.offsetWidth;
+      el.classList.add('pop');
+    }
+    el.classList.remove('hidden');
+  }
+
   pause(): void {
     this.mode = 'paused';
     this.tool.release();
     this.touchUi?.show(false);
+    document.getElementById('coach')!.classList.add('hidden');
     this.menus.show('paused');
   }
 
@@ -372,6 +489,9 @@ class Game {
     this.touchUi?.show(false);
     this.hud.hide();
     this.markers.clear();
+    this.coach = null;
+    document.getElementById('coach')!.classList.add('hidden');
+    document.body.classList.remove('coaching');
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
@@ -458,6 +578,7 @@ class Game {
     this.hud.setDemolishedLabel(`${def.id[0].toUpperCase()}${def.id.slice(1)} down`);
     this.setAvailable(this.tools.map((t) => bring.includes(t.id as ToolId)));
     this.markers.show(this.activeJob.site, def.title.toLowerCase(), this.sites);
+    this.coach = !this.settings.tipsSeen && def.id === 'shed' ? { step: 0, t: 0 } : null;
     this.startPlaying(true);
   }
 
@@ -585,8 +706,9 @@ class Game {
   }
 
   private look(dx: number, dy: number): void {
-    if (this.tool.vehicle) this.tool.look?.(dx, dy);
-    else this.player.look(dx, dy);
+    const k = this.settings.sens;
+    if (this.tool.vehicle) this.tool.look?.(dx * k, dy * k);
+    else this.player.look(dx * k, dy * k);
   }
 
   /** Jump to a site's viewpoint (on foot). */
@@ -698,6 +820,7 @@ class Game {
       this.debris.update(dt);
       this.dust.update(dt);
       this.markers.update(dt);
+      this.updateCoach(dt);
       this.audio.ambience(dt);
     }
     // HUD
@@ -758,7 +881,7 @@ class Game {
     if (this.mode === 'playing' && !this.qualityChecked && this.playTime > 4) {
       this.qualityChecked = true;
       const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
-      if (avg > 26 && this.stage.quality === 'high') {
+      if (avg > 26 && this.stage.quality === 'high' && this.settings.quality === 'auto') {
         this.stage.setQuality('low');
         this.hud.toast('Switched to low graphics for smoother play (G to toggle)', 'info');
       }

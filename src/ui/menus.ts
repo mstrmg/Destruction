@@ -16,7 +16,7 @@ import {
 } from '../game/career';
 
 const $ = (id: string) => document.getElementById(id)!;
-const PANELS = ['start', 'board', 'briefing', 'paused', 'results'];
+const PANELS = ['start', 'board', 'briefing', 'paused', 'results', 'settings'];
 
 export function money(n: number): string {
   const s = '$' + Math.abs(Math.round(n)).toLocaleString('en-US');
