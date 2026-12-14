@@ -76,6 +76,7 @@ export class ChargesTool implements Tool {
   readonly action2 = 'BOOM';
   readonly hint = '<b>Click</b> to stick a charge &middot; <b>F</b> or <b>right click</b> to detonate';
   readonly vehicle = false;
+  power = 1;
   private sprite: HammerSprite;
   private placed: Placed[] = [];
   private anim = 0; // >0 placing, <0 detonating
@@ -190,14 +191,15 @@ export class ChargesTool implements Tool {
   /** One charge going off. */
   blast(p: Vector3): void {
     const ctx = this.ctx;
-    const broke = ctx.damageSphere(p, BLAST_RADIUS, BLAST_DAMAGE, 'impact');
+    const radius = BLAST_RADIUS * Math.sqrt(this.power);
+    const broke = ctx.damageSphere(p, radius, BLAST_DAMAGE * this.power, 'impact');
     // Loose pieces nearby get damaged and thrown.
     for (const site of ctx.sites)
       for (const piece of [...site.pieces]) {
         const c = piece.body.worldCom();
         const d = Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z);
         if (d > 8) continue;
-        if (d < BLAST_RADIUS + 1.5) site.damagePiece(piece, p, BLAST_RADIUS, BLAST_DAMAGE * 0.8, 'impact');
+        if (d < BLAST_RADIUS + 1.5) site.damagePiece(piece, p, radius, BLAST_DAMAGE * 0.8 * this.power, 'impact');
         if (!site.pieces.includes(piece)) continue;
         const dir = new Vector3(c.x - p.x, c.y - p.y + 0.5, c.z - p.z).normalize();
         const j = Math.min(piece.mass * 10, 30000 / (d * d + 1));

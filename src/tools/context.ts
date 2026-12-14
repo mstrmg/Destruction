@@ -39,6 +39,8 @@ export interface Tool {
   readonly hint: string;
   /** Vehicles take over the camera and movement. */
   readonly vehicle: boolean;
+  /** Damage multiplier from upgrades and wear (1 = new, stock). */
+  power: number;
   select(): void;
   deselect(): void;
   /** Called every frame whether active or not. */

@@ -10,8 +10,10 @@ There are two ways to play from the title screen:
   and get graded out of 100 (50 for how much came down, full marks at 95%; 40 for leaving
   everything else alone; 10 for finishing in time) and paid: fee minus supplies minus
   damage. The fee is only paid once at least half the building is down. Grades S/A/B/C/D/F;
-  each job unlocks with a C or B on the one before. Spend the profit on machines in the
-  equipment list. Damaged cars, fences and neighbouring buildings are billed. While you're in
+  each job unlocks with a C or B on the one before. Care and time points scale with how much is down, so walking away
+  scores nothing. Spend the profit on machines in the equipment list, two upgrades each
+  (+20% power apiece), and repairs: machines wear with use (a few % per minute in hand),
+  and a worn machine hits up to 40% softer. Damaged cars, fences and neighbouring buildings are billed. While you're in
   debt only the small jobs (shed, garage) are offered. Progress is saved in the browser.
 - **Sandbox**: every machine, no clock, jump between buildings with T.
 

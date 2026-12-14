@@ -1,6 +1,10 @@
 import {
   CHARGE_COST,
   EQUIPMENT,
+  UPGRADES,
+  repairCost,
+  toolPower,
+  upgradeCost,
   JOBS,
   carePointCost,
   equip,
@@ -29,6 +33,8 @@ const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export interface MenuHandlers {
   takeJob(job: JobDef): void;
   buy(id: ToolId): void;
+  repair(id: ToolId): void;
+  upgrade(id: ToolId): void;
   startJob(job: JobDef, bring: ToolId[]): void;
   board(): void;
 }
@@ -73,15 +79,36 @@ export class Menus {
       const owned = save.owned.includes(e.id);
       const el = document.createElement('div');
       el.className = 'equip' + (!owned && save.cash < e.price ? ' locked' : '');
+      const lvl = save.upgrades[e.id] ?? 0;
+      const cond = Math.round(save.condition[e.id] ?? 100);
+      const fitted = UPGRADES[e.id].slice(0, lvl).join(', ');
+      const state = owned
+        ? `Condition <b class="${cond < 60 ? 'neg' : ''}">${cond}%</b> &middot; power ${Math.round(toolPower(e.id, save) * 100)}%${fitted ? ' &middot; ' + esc(fitted) : ''}`
+        : `${money(e.price)} &middot; ${money(e.perJob)} per job for fuel and transport`;
       el.innerHTML = `
         <div class="t">${esc(e.name)}</div>
         <div class="m">Good for: ${esc(e.good)} &middot; Weak: ${esc(e.weak)}</div>
-        <div class="m">${owned ? 'Owned' : money(e.price)} &middot; ${money(e.perJob)} per job for fuel and transport</div>`;
-      const b = document.createElement('button');
-      b.textContent = owned ? 'Owned' : 'Buy';
-      b.disabled = owned || save.cash < e.price;
-      if (!owned) b.addEventListener('click', () => this.h.buy(e.id));
-      el.appendChild(b);
+        <div class="m">${state}</div>`;
+      const acts = document.createElement('div');
+      acts.className = 'acts';
+      const btn = (text: string, enabled: boolean, f: () => void, title = '') => {
+        const b = document.createElement('button');
+        b.textContent = text;
+        b.disabled = !enabled;
+        if (title) b.title = title;
+        b.addEventListener('click', f);
+        acts.appendChild(b);
+      };
+      if (!owned) btn('Buy', save.cash >= e.price, () => this.h.buy(e.id));
+      else {
+        const rc = repairCost(e.id, save);
+        if (e.id !== 'charges') btn(rc ? `Repair ${money(rc)}` : 'Like new', rc > 0 && save.cash >= rc, () => this.h.repair(e.id));
+        if (lvl < 2) {
+          const uc = upgradeCost(e.id, lvl);
+          btn(`${UPGRADES[e.id][lvl]} ${money(uc)}`, save.cash >= uc, () => this.h.upgrade(e.id), '+20% power');
+        } else btn('Fully upgraded', false, () => {});
+      }
+      el.appendChild(acts);
       shop.appendChild(el);
     }
     this.show('board');
@@ -97,7 +124,7 @@ export class Menus {
       row('Time limit', clock(job.timeLimit)),
       row('Hazards', esc(job.hazards)),
       row('Client suggests', esc(job.suggest)),
-      row('Grading', `50 demolished &middot; 40 no damage (&minus;1 per ${money(care)}) &middot; 10 on time`),
+      row('Grading', `50 demolished &middot; 40 no damage (&minus;1 per ${money(care)}) &middot; 10 on time; the last two scale with how much is down`),
     ].join('');
     const bring = $('bring');
     bring.innerHTML = '';
@@ -110,7 +137,9 @@ export class Menus {
       box.checked = true;
       const extra = id === 'charges' ? ` + ${money(CHARGE_COST)} per charge` : '';
       label.append(box);
-      label.insertAdjacentHTML('beforeend', `<span>${esc(e.name)}</span><span>${money(e.perJob)}${extra}</span>`);
+      const cond = Math.round(save.condition[id] ?? 100);
+      const worn = id !== 'charges' && cond < 100 ? ` <small class="${cond < 60 ? 'neg' : ''}">(${cond}%)</small>` : '';
+      label.insertAdjacentHTML('beforeend', `<span>${esc(e.name)}${worn}</span><span>${money(e.perJob)}${extra}</span>`);
       bring.appendChild(label);
       boxes.push({ id, box });
     }
@@ -146,6 +175,7 @@ export class Menus {
     if (!r.damage.length) lines.push(row('Damage', '$0'));
     lines.push(`<tr class="total"><td>Profit</td><td class="${r.profit < 0 ? 'neg' : 'pos'}">${money(r.profit)}</td></tr>`);
     lines.push(row('Cash now', money(r.cashAfter), r.cashAfter < 0 ? 'neg' : ''));
+    for (const w of r.wear) lines.push(row(`${esc(w.name)} wear`, `${Math.round(w.from)}% \u2192 ${Math.round(w.to)}%`, w.to < 60 ? 'neg' : ''));
     $('bill-table').innerHTML = lines.join('');
     const notes: string[] = [];
     if (r.unlocked.length) notes.push(`Unlocked: ${r.unlocked.join(', ')}.`);

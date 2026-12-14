@@ -27,6 +27,7 @@ export class HammerTool implements Tool {
   readonly action = 'SWING';
   readonly hint = 'Hold <b>mouse</b> to wind up, release to swing';
   readonly vehicle = false;
+  power = 1;
   readonly hammer: Hammer;
 
   constructor(private ctx: ToolContext) {
@@ -82,7 +83,7 @@ export class HammerTool implements Tool {
     }
     const mat = voxelMaterialAt(owner, inside);
     const radius = 0.14 + 0.1 * power;
-    const amount = HP_PER_HIT * 3.0 * power;
+    const amount = HP_PER_HIT * 3.0 * power * this.power;
     const site = owner.kind === 'world' ? owner.world.destruction : owner.piece.site;
     const broke = site?.damageCollider(collider, inside, radius, amount, 'hammer') ?? 0;
     if (owner.kind === 'piece') owner.piece.body.applyImpulseAtPoint(dir.clone().multiplyScalar(30 * power), point, true);

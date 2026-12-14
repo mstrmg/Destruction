@@ -12,7 +12,7 @@ import { Audio } from './fx/audio';
 import { Player } from './player/player';
 import { TouchControls, isTouchDevice } from './ui/touch';
 import { JobTracker, SHED_JOB } from './game/job';
-import { CHARGE_COST, equip, gradeJob, loadSave, resetSave, writeSave, type JobDef, type Save, type ToolId } from './game/career';
+import { CHARGE_COST, UPGRADES, equip, gradeJob, loadSave, repairCost, resetSave, toolPower, upgradeCost, writeSave, type JobDef, type Save, type ToolId } from './game/career';
 import { Menus, money } from './ui/menus';
 import { Tag, matColor, matDef } from './voxel/materials';
 import { Hud } from './ui/hud';
@@ -35,6 +35,8 @@ interface ActiveJob {
   /** Voxels already down on every other site when the job started. */
   baseline: number[];
   chargesAtStart: number;
+  /** Seconds each tool was in hand. */
+  use: Partial<Record<ToolId, number>>;
 }
 
 class Game {
@@ -154,6 +156,8 @@ class Game {
     this.menus = new Menus({
       takeJob: (job) => this.menus.showBriefing(job, this.save),
       buy: (id) => this.buy(id),
+      repair: (id) => this.repair(id),
+      upgrade: (id) => this.upgrade(id),
       startJob: (job, bring) => this.startJob(job, bring),
       board: () => this.showBoard(),
     });
@@ -281,6 +285,7 @@ class Game {
     document.body.classList.remove('career');
     this.hud.setDemolishedLabel('Map wrecked');
     this.setAvailable(this.tools.map(() => true));
+    for (const t of this.tools) t.power = 1;
     this.startPlaying(lock);
   }
 
@@ -360,6 +365,29 @@ class Game {
     this.menus.showBoard(this.save);
   }
 
+  private repair(id: ToolId): void {
+    const c = repairCost(id, this.save);
+    if (!c || this.save.cash < c) return;
+    this.save.cash -= c;
+    this.save.condition[id] = 100;
+    writeSave(this.save);
+    this.audio.cash();
+    this.menus.showBoard(this.save);
+  }
+
+  private upgrade(id: ToolId): void {
+    const lvl = this.save.upgrades[id] ?? 0;
+    if (lvl >= 2) return;
+    const c = upgradeCost(id, lvl);
+    if (this.save.cash < c) return;
+    this.save.cash -= c;
+    this.save.upgrades[id] = lvl + 1;
+    writeSave(this.save);
+    this.audio.cash();
+    this.hud.toast(`${equip(id).name}: ${UPGRADES[id][lvl]} fitted`, 'info');
+    this.menus.showBoard(this.save);
+  }
+
   /** Rebuild every site that has been damaged, so a job starts on fresh buildings. */
   resetSites(): void {
     SITES.forEach((spec, i) => {
@@ -393,7 +421,9 @@ class Game {
       bring,
       baseline: this.sites.map((d) => d.demolishedFraction() * d.targetTotal),
       chargesAtStart: (this.tools[1] as ChargesTool).detonated,
+      use: {},
     };
+    for (const t of this.tools) t.power = toolPower(t.id as ToolId, this.save);
     this.neighbourCache = { voxels: 0, cost: 0 };
     this.elapsed = 0;
     this.hud.setDemolishedLabel(`${def.id[0].toUpperCase()}${def.id.slice(1)} down`);
@@ -432,7 +462,7 @@ class Game {
     if (t.carVoxels) damage.push({ label: 'Car repairs', voxels: t.carVoxels, cost: t.carCost });
     const n = this.neighbourDamage();
     if (n.voxels) damage.push({ label: 'Neighbouring buildings', voxels: n.voxels, cost: n.cost });
-    const result = gradeJob(j.def, this.save, { demolished: j.site.demolishedFraction(), elapsed: this.elapsed, supplies, damage });
+    const result = gradeJob(j.def, this.save, { demolished: j.site.demolishedFraction(), elapsed: this.elapsed, supplies, damage, use: j.use });
     this.leavePlay();
     this.activeJob = null;
     this.audio.cash();
@@ -648,6 +678,8 @@ class Game {
       } else this.demolishedCache = this.mapWrecked();
     }
     if (this.activeJob && active) {
+      const id = this.tool.id as ToolId;
+      this.activeJob.use[id] = (this.activeJob.use[id] ?? 0) + dt;
       const limit = this.activeJob.def.timeLimit;
       this.hud.setTimer(this.elapsed, limit);
       // Overtime is allowed (you lose the time points) up to half the limit again.

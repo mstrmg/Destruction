@@ -72,6 +72,7 @@ abstract class Vehicle implements Tool {
   abstract readonly hint: string;
   readonly action2 = 'VIEW';
   readonly vehicle = true;
+  power = 1;
   /** Placed in the world at the ground under the machine, turned to the track heading. */
   readonly root = new Group();
   /** Slewing upper body, child of root. */
@@ -548,7 +549,7 @@ export class ExcavatorTool extends Vehicle {
     if (active && this.holding) {
       const into = moveDir.lengthSq() > 0 ? moveDir : dir;
       const c = this.tip.clone().addScaledVector(into, s.bucket * 0.85);
-      const broke = ctx.damageSphere(c, s.bucket * 1.15, s.dig * dt, 'impact');
+      const broke = ctx.damageSphere(c, s.bucket * 1.15, s.dig * this.power * dt, 'impact');
       if (broke || blocked) {
         this.digging = 1;
         const hit = ctx.aim(this.aimReach(s.reach));
@@ -748,7 +749,7 @@ export class CraneTool extends Vehicle {
     if (speed < 1.8) return;
     const p = this.ball.translation();
     const ahead = new Vector3(p.x + v.x * FIXED_DT, p.y + v.y * FIXED_DT, p.z + v.z * FIXED_DT);
-    const broke = this.ctx.damageSphere(ahead, BALL_R + 0.2, 6 * speed * speed, 'impact');
+    const broke = this.ctx.damageSphere(ahead, BALL_R + 0.2, 6 * this.power * speed * speed, 'impact');
     if (broke > 0) {
       const k = Math.max(0.6, 1 - broke * 0.004);
       this.ball.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true);

@@ -149,6 +149,42 @@ export const EQUIPMENT: EquipDef[] = [
   { id: 'crane', name: 'Wrecking ball crane', price: 45000, perJob: 900, good: 'Thick walls', weak: 'Hard to control' },
 ];
 export const CHARGE_COST = 60;
+
+/** Two upgrades per machine; each adds 20% to what it does. */
+export const UPGRADES: Record<ToolId, [string, string]> = {
+  hammer: ['Heavier forged head', 'Fibreglass shock handle'],
+  charges: ['Shaped charges', 'High-yield mix'],
+  mini: ['Rock teeth bucket', 'Uprated hydraulics'],
+  excavator: ['Heavy-duty bucket', 'High-flow hydraulics'],
+  crane: ['3-tonne ball', 'Hardened steel ball'],
+};
+const UPGRADE_STEP = 0.2;
+/** Upgrade prices: a share of the machine's price (the hammer has its own). */
+export function upgradeCost(id: ToolId, level: number): number {
+  if (id === 'hammer') return level === 0 ? 300 : 900;
+  return Math.round((equip(id).price * (level === 0 ? 0.3 : 0.6)) / 50) * 50;
+}
+
+/** Wear per minute of use (% condition). Charges are used up instead. */
+const WEAR_PER_MIN: Record<ToolId, number> = { hammer: 4, charges: 0, mini: 3, excavator: 2.5, crane: 2 };
+export function wearFor(id: ToolId, seconds: number): number {
+  return Math.min(40, Math.round((WEAR_PER_MIN[id] * seconds) / 60));
+}
+
+/** Cost to bring a machine back to 100%. */
+export function repairCost(id: ToolId, s: Save): number {
+  const missing = 100 - (s.condition[id] ?? 100);
+  if (missing <= 0) return 0;
+  const base = id === 'hammer' ? 200 : equip(id).price * 0.25;
+  return Math.max(10, Math.round((base * missing) / 100 / 5) * 5);
+}
+
+/** Damage multiplier: upgrades, minus up to 40% for a worn-out machine. */
+export function toolPower(id: ToolId, s: Save): number {
+  const up = 1 + UPGRADE_STEP * (s.upgrades[id] ?? 0);
+  const cond = (s.condition[id] ?? 100) / 100;
+  return up * (0.6 + 0.4 * cond);
+}
 export const equip = (id: ToolId): EquipDef => EQUIPMENT.find((e) => e.id === id)!;
 
 export interface Save {
@@ -156,17 +192,21 @@ export interface Save {
   owned: ToolId[];
   best: Record<string, { letter: Letter; score: number }>;
   jobsDone: number;
+  /** Condition 0..100 of each owned machine. */
+  condition: Partial<Record<ToolId, number>>;
+  /** Upgrade level 0..2. */
+  upgrades: Partial<Record<ToolId, number>>;
 }
 
 const KEY = 'wreckingday.career.v1';
-const START: Save = { cash: 500, owned: ['hammer'], best: {}, jobsDone: 0 };
+const START: Save = { cash: 500, owned: ['hammer'], best: {}, jobsDone: 0, condition: {}, upgrades: {} };
 
 export function loadSave(): Save {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const s = JSON.parse(raw) as Save;
-      if (typeof s.cash === 'number' && Array.isArray(s.owned)) return { ...START, ...s };
+      if (typeof s.cash === 'number' && Array.isArray(s.owned)) return structuredClone({ ...START, ...s });
     }
   } catch {
     /* storage blocked or corrupt: start fresh */
@@ -215,6 +255,7 @@ export interface JobResult {
   elapsed: number;
   supplies: { label: string; cost: number }[];
   suppliesTotal: number;
+  wear: { name: string; from: number; to: number }[];
   damage: DamageLine[];
   damageTotal: number;
   profit: number;
@@ -230,12 +271,14 @@ export const carePointCost = (fee: number): number => Math.max(20, Math.round(fe
 export function gradeJob(
   job: JobDef,
   save: Save,
-  r: { demolished: number; elapsed: number; supplies: { label: string; cost: number }[]; damage: DamageLine[] },
+  r: { demolished: number; elapsed: number; supplies: { label: string; cost: number }[]; damage: DamageLine[]; use: Partial<Record<ToolId, number>> },
 ): JobResult {
   const demolishPoints = Math.round(Math.min(50, (50 * r.demolished) / 0.95));
   const damageTotal = r.damage.reduce((n, d) => n + d.cost, 0);
-  const carePoints = Math.max(0, 40 - Math.floor(damageTotal / carePointCost(job.fee)));
-  const timePoints = r.elapsed <= job.timeLimit ? 10 : 0;
+  // Care and time points are earned as the work gets done: walking away clean scores nothing.
+  const done = Math.min(1, r.demolished / 0.95);
+  const carePoints = Math.round(Math.max(0, 40 - Math.floor(damageTotal / carePointCost(job.fee))) * done);
+  const timePoints = r.elapsed <= job.timeLimit ? Math.round(10 * done) : 0;
   const total = demolishPoints + carePoints + timePoints;
   const letter = letterFor(total);
   const suppliesTotal = r.supplies.reduce((n, d) => n + d.cost, 0);
@@ -249,6 +292,15 @@ export function gradeJob(
   save.cash += profit;
   save.jobsDone++;
   if (newBest) save.best[job.id] = { letter, score: total };
+  const wear: JobResult['wear'] = [];
+  for (const [id, sec] of Object.entries(r.use) as [ToolId, number][]) {
+    const w = wearFor(id, sec);
+    if (w <= 0) continue;
+    const from = save.condition[id] ?? 100;
+    const to = Math.max(0, from - w);
+    save.condition[id] = to;
+    wear.push({ name: equip(id).name, from, to });
+  }
   writeSave(save);
   const unlocked = JOBS.filter((j) => jobStatus(j, save).ok && !before.includes(j.id)).map((j) => j.title);
   return {
@@ -262,6 +314,7 @@ export function gradeJob(
     elapsed: r.elapsed,
     supplies: r.supplies,
     suppliesTotal,
+    wear,
     damage: r.damage,
     damageTotal,
     profit,
