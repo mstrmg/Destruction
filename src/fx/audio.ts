@@ -28,6 +28,69 @@ export class Audio {
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.startWind();
+  }
+
+  private wind: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private gust = 0;
+  private birdTimer = 4;
+
+  /** Soft looping wind under everything; gusts come and go. */
+  private startWind(): void {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    src.playbackRate.value = 0.5;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 380;
+    f.Q.value = 0.4;
+    const g = ctx.createGain();
+    g.gain.value = 0.035;
+    src.connect(f).connect(g).connect(this.master);
+    src.start();
+    this.wind = g;
+    this.windFilter = f;
+  }
+
+  /** Called every frame: wind gusts and the odd bird. */
+  ambience(dt: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.wind) return;
+    this.gust += dt * 0.23;
+    const g = 0.5 + 0.5 * Math.sin(this.gust) * Math.sin(this.gust * 0.37 + 1.3);
+    this.wind.gain.setTargetAtTime(0.02 + 0.045 * g, ctx.currentTime, 0.5);
+    this.windFilter!.frequency.setTargetAtTime(260 + 360 * g, ctx.currentTime, 0.5);
+    this.birdTimer -= dt;
+    if (this.birdTimer <= 0) {
+      this.birdTimer = 3 + Math.random() * 9;
+      this.bird();
+    }
+  }
+
+  /** A short song: two to five quick chirps. */
+  private bird(): void {
+    const ctx = this.ctx!;
+    const base = 2600 + Math.random() * 1600;
+    const n = 2 + Math.floor(Math.random() * 4);
+    const vol = 0.012 + Math.random() * 0.02;
+    for (let k = 0; k < n; k++) {
+      const t = ctx.currentTime + k * (0.09 + Math.random() * 0.06);
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      const f0 = base * (0.9 + Math.random() * 0.25);
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(f0 * (1.2 + Math.random() * 0.3), t + 0.06);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+      o.connect(g).connect(this.master);
+      o.start(t);
+      o.stop(t + 0.1);
+    }
   }
 
   private throttle(key: string, minGap: number): boolean {

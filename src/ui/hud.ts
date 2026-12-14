@@ -59,7 +59,7 @@ export class Hud {
   setTool(i: number, label: string, hint: string): void {
     $('toolbar').querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', i === j));
     $('tool-label').textContent = label;
-    $('hint').innerHTML = `${hint} &middot; <b>1-5</b> tools &middot; <b>F3</b> stats`;
+    $('hint').innerHTML = `${hint} &middot; <b>1-5</b> tools &middot; <b>F3</b> stats<span class="career-only"> &middot; <b>H</b> site labels</span>`;
   }
 
   /** Teleport buttons in the pause menu. */

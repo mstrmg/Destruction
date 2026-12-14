@@ -14,6 +14,7 @@ import { TouchControls, isTouchDevice } from './ui/touch';
 import { JobTracker, SHED_JOB } from './game/job';
 import { CHARGE_COST, UPGRADES, equip, gradeJob, loadSave, repairCost, resetSave, toolPower, upgradeCost, writeSave, type JobDef, type Save, type ToolId } from './game/career';
 import { Menus, money } from './ui/menus';
+import { SiteMarkers } from './ui/siteMarkers';
 import { Tag, matColor, matDef } from './voxel/materials';
 import { Hud } from './ui/hud';
 import type { Cause } from './sim/destruction';
@@ -60,6 +61,7 @@ class Game {
   save: Save = loadSave();
   activeJob: ActiveJob | null = null;
   menus!: Menus;
+  markers!: SiteMarkers;
   private neighbourCache = { voxels: 0, cost: 0 };
   /** Every voxel site on the map; [0] is the shed lot. */
   readonly sites: Destruction[] = [];
@@ -148,6 +150,7 @@ class Game {
       this.sites.push(d);
     }
     this.destruction = this.sites[0];
+    this.markers = new SiteMarkers(scene);
     this.world = this.destruction.world;
     this.debris = new Debris(scene, (x, y, z) => {
       const p = { x, y, z };
@@ -294,6 +297,7 @@ class Game {
         if (digit && this.available[+digit[1] - 1]) this.selectTool(+digit[1] - 1);
         if (e.code === 'KeyF' || (e.code === 'KeyV' && this.tool.vehicle)) this.tool.secondary?.();
         if (e.code === 'KeyT' && this.session === 'sandbox') this.teleportNext();
+        if (e.code === 'KeyH') this.markers.toggle();
         if (e.code === 'Enter' && this.activeJob && this.demolishedCache >= 0.5) this.finishJob();
       }
       if (e.code === 'KeyC' && e.shiftKey && this.mode === 'playing') void this.collapseTest();
@@ -367,6 +371,7 @@ class Game {
     if (this.tool.vehicle) this.selectTool(0);
     this.touchUi?.show(false);
     this.hud.hide();
+    this.markers.clear();
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
@@ -452,6 +457,7 @@ class Game {
     this.elapsed = 0;
     this.hud.setDemolishedLabel(`${def.id[0].toUpperCase()}${def.id.slice(1)} down`);
     this.setAvailable(this.tools.map((t) => bring.includes(t.id as ToolId)));
+    this.markers.show(this.activeJob.site, def.title.toLowerCase(), this.sites);
     this.startPlaying(true);
   }
 
@@ -691,6 +697,8 @@ class Game {
       for (const d of this.sites) d.update(dt);
       this.debris.update(dt);
       this.dust.update(dt);
+      this.markers.update(dt);
+      this.audio.ambience(dt);
     }
     // HUD
     this.demolishedTimer -= dt;

@@ -14,7 +14,8 @@ There are two ways to play from the title screen:
   scores nothing. Spend the profit on machines in the equipment list, two upgrades each
   (+20% power apiece), and repairs: machines wear with use (a few % per minute in hand),
   and a worn machine hits up to 40% softer. Damaged cars, fences and neighbouring buildings are billed. While you're in
-  debt only the small jobs (shed, garage) are offered. Progress is saved in the browser.
+  debt only the small jobs (shed, garage) are offered. Progress is saved in the browser. At the start of a job, labels float over the building to knock
+  down and over every protected car, fence and neighbouring building nearby (H shows them again).
 - **Sandbox**: every machine, no clock, jump between buildings with T.
 
 - Buildings: garden shed, garage, two-storey farmhouse, grain silo, warehouse, apartment
