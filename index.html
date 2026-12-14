@@ -13,14 +13,14 @@
     <div id="app"></div>
 
     <div id="hud" class="hidden">
-      <div id="crosshair"><i></i><i></i><i></i><i></i><div id="charge"></div></div>
+      <div id="crosshair"><div id="charge"></div></div>
       <div id="jobcard">
-        <div class="jc-head"><span class="label" id="demolished-label">Map wrecked</span><span id="demolished">0%</span></div>
-        <div class="jc-bar"><div id="demolished-bar"></div><i class="career-only" style="left: 50%" title="Paid"></i><i class="career-only" style="left: 95%" title="Full marks"></i></div>
-        <div class="jc-foot">
-          <span class="career-only" id="timer-stat"><span class="label">Time</span> <b id="timer">0:00</b></span>
-          <span id="damage-stat"><span class="label">Damage</span> <b id="damage">$0</b></span>
+        <div class="jc-cell jc-main">
+          <div class="jc-head"><span class="label" id="demolished-label">Map wrecked</span><span id="demolished">0%</span></div>
+          <div class="jc-bar"><div id="demolished-bar"></div><i class="career-only" style="left: 50%"></i><i class="career-only" style="left: 95%"></i></div>
         </div>
+        <div class="jc-cell career-only" id="timer-stat"><span class="label">Time</span><b id="timer">0:00</b></div>
+        <div class="jc-cell" id="damage-stat"><span class="label">Damage</span><b id="damage">$0</b></div>
       </div>
       <div id="toolinfo"><span id="tool-label">Sledgehammer</span><span id="tool-status">Ready</span></div>
       <div id="toolbar"></div>

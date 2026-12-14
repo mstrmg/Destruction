@@ -1,5 +1,4 @@
 import { MeshPhysicalMaterial } from 'three';
-import { VOXEL } from '../voxel/grid';
 
 /**
  * One physically based material for every opaque voxel. Roughness, metalness and
@@ -17,27 +16,10 @@ export function createVoxelMaterial(): MeshPhysicalMaterial {
   });
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 pbr;\nvarying vec3 vPbr;\nvarying vec3 vVox;\nvarying vec3 vVoxN;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPbr = pbr;\nvVox = position / ${VOXEL.toFixed(4)};\nvVoxN = normal;`);
+      .replace('#include <common>', '#include <common>\nattribute vec3 pbr;\nvarying vec3 vPbr;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPbr = pbr;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPbr;\nvarying vec3 vVox;\nvarying vec3 vVoxN;')
-      // Bevelled blocks: darken a thin band at each voxel's edges so single voxels read as bricks.
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        {
-          vec3 an = abs(vVoxN);
-          vec2 uv = an.x > 0.5 ? vVox.yz : an.y > 0.5 ? vVox.xz : vVox.xy;
-          vec2 f = fract(uv);
-          vec2 e = min(f, 1.0 - f);
-          float d = min(e.x, e.y);
-          float w = fwidth(uv.x) + fwidth(uv.y);
-          float edge = smoothstep(0.0, max(0.07, w * 0.8), d);
-          // Fade the bevel out with distance so far walls don't turn to grids.
-          float fade = clamp(1.0 - w * 1.6, 0.0, 1.0);
-          diffuseColor.rgb *= mix(1.0 - 0.22 * fade, 1.0, edge);
-        }`,
-      )
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPbr;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vPbr.x;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vPbr.y;')
       .replace(
@@ -45,18 +27,19 @@ export function createVoxelMaterial(): MeshPhysicalMaterial {
         '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = vPbr.z;\n#endif',
       );
   };
-  mat.customProgramCacheKey = () => 'voxel-pbr-v2';
+  mat.customProgramCacheKey = () => 'voxel-pbr-v1';
   return mat;
 }
 
 export function createGlassMaterial(): MeshPhysicalMaterial {
   return new MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.04,
+    color: 0x8fa6b0,
+    roughness: 0.02,
     metalness: 0,
     transparent: true,
-    opacity: 0.28,
-    envMapIntensity: 1.6,
+    opacity: 0.42,
+    envMapIntensity: 2.6,
     specularIntensity: 1,
     depthWrite: false,
   });

@@ -27,27 +27,6 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-
-/** Last pass: a soft vignette and a gentle warm grade, applied after tone mapping. */
-const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, strength: { value: 0.32 } },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float strength; varying vec2 vUv;
-    void main() {
-      vec4 c = texture2D(tDiffuse, vUv);
-      vec2 d = vUv - 0.5;
-      float v = 1.0 - strength * smoothstep(0.25, 0.85, dot(d, d) * 2.2);
-      vec3 col = c.rgb * v;
-      // Lift the shadows a touch toward blue and warm the highlights.
-      float l = dot(col, vec3(0.299, 0.587, 0.114));
-      col += (1.0 - l) * l * vec3(-0.015, 0.0, 0.025) + l * l * vec3(0.03, 0.012, -0.02);
-      gl_FragColor = vec4(col, c.a);
-    }`,
-};
 
 /** Half-size of the sun's shadow box (metres) at each quality. */
 const SHADOW_EXTENT = { high: 30, low: 22 };
@@ -89,6 +68,15 @@ export class Stage {
 
     const sky = new Sky();
     sky.scale.setScalar(450);
+    // The stock sun disc is thousands of times brighter than the sky, so bloom smeared it over
+    // the whole view when you looked toward it. Cap it to a bright but sane level.
+    sky.material.fragmentShader = sky.material.fragmentShader.replace(
+      'vec3 sundiscColor = ( 760.0 * sundisc ) * min( vSunE * Fex, 80.0 );',
+      'vec3 sundiscColor = min( ( 760.0 * sundisc ) * min( vSunE * Fex, 80.0 ), vec3( 24.0 ) );',
+    ).replace(
+      'vec3 texColor = ( Lin + L0 ) * 0.04 + sundiscColor',
+      'vec3 texColor = min( ( Lin + L0 ) * 0.04, vec3( 2.5 ) ) + sundiscColor',
+    );
     const u = sky.material.uniforms;
     u.turbidity.value = 4;
     u.rayleigh.value = 1.4;
@@ -113,7 +101,7 @@ export class Stage {
     envGround.position.y = -1;
     envScene.add(envGround);
     this.scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.8;
     pmrem.dispose();
 
     this.scene.fog = new Fog(new Color(0xb9c6cf), 70, 260);
@@ -131,12 +119,12 @@ export class Stage {
     sc.far = 160;
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.025;
-    sun.shadow.radius = 2.5;
+    sun.shadow.radius = 3;
     this.scene.add(sun);
     this.scene.add(sun.target);
     this.sun = sun;
 
-    this.scene.add(new HemisphereLight(0xbcd3ff, 0x5a4a32, 0.35));
+    this.scene.add(new HemisphereLight(0xbcd3ff, 0x5a4a32, 0.22));
 
     this.addGround();
 
@@ -147,12 +135,11 @@ export class Stage {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.gtao = new GTAOPass(this.scene, this.camera, size.x, size.y);
     this.gtao.blendIntensity = 0.85;
-    this.gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.5, thickness: 1, scale: 1, samples: 12 });
+    this.gtao.updateGtaoMaterial({ radius: 0.5, distanceExponent: 1.5, thickness: 1, scale: 1.1, samples: 12 });
     this.composer.addPass(this.gtao);
     this.bloom = new UnrealBloomPass(new Vector2(size.x, size.y), 0.22, 0.35, 6.0);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
-    this.composer.addPass(new ShaderPass(GradeShader));
 
     window.addEventListener('resize', () => this.resize());
   }
