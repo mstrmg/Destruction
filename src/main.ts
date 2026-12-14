@@ -7,7 +7,7 @@ import { Destruction, type DestructionListener } from './sim/destruction';
 import { SHED, SPAWN } from './level/lot';
 import { SITES, buildStreet } from './level/map';
 import { buildScenery } from './level/scenery';
-import { Debris, Dust } from './fx/particles';
+import { Debris, Dust, Sparks } from './fx/particles';
 import { Audio } from './fx/audio';
 import { Player } from './player/player';
 import { TouchControls, isTouchDevice } from './ui/touch';
@@ -22,7 +22,7 @@ import type { Cause } from './sim/destruction';
 import type { Tool, ToolContext } from './tools/context';
 import { HammerTool } from './tools/hammerTool';
 import { ChargesTool } from './tools/charges';
-import { CraneTool, ExcavatorTool } from './tools/vehicles';
+import { JACKHAMMER, PowerTool, PryBarTool, SAW, TORCH } from './tools/handTools';
 const params = new URLSearchParams(location.search);
 const now = () => performance.now() / 1000;
 
@@ -49,9 +49,11 @@ class Game {
   destruction!: Destruction;
   debris!: Debris;
   dust!: Dust;
+  sparks!: Sparks;
+  charges!: ChargesTool;
   audio = new Audio();
   player!: Player;
-  /** Sandbox tools: 1 hammer, 2 charges, 3 mini excavator, 4 excavator, 5 wrecking ball. */
+  /** Hand tools: 1 hammer, 2 pry bar, 3 saw, 4 jackhammer, 5 torch, 6 charges. */
   tools: Tool[] = [];
   toolIndex = 0;
   private siteCursor = 0;
@@ -112,6 +114,7 @@ class Game {
     scene.add(buildScenery(opaque));
     scene.add(buildStreet());
     this.dust = new Dust(scene);
+    this.sparks = new Sparks(scene);
     const listener: DestructionListener = {
       onBreak: (mat, _tag, pos, cause) => {
         if (cause !== 'hammer' && Math.random() < 0.35) this.dust.puff(pos, matColor(mat), 1, 0.1, 0.35);
@@ -331,7 +334,7 @@ class Game {
       if (this.mode === 'playing' && !e.repeat) {
         const digit = /^Digit([1-9])$/.exec(e.code);
         if (digit && this.available[+digit[1] - 1]) this.selectTool(+digit[1] - 1);
-        if (e.code === 'KeyF' || (e.code === 'KeyV' && this.tool.vehicle)) this.tool.secondary?.();
+        if (e.code === 'KeyF') this.tool.secondary?.();
         if (e.code === 'KeyT' && this.session === 'sandbox') this.teleportNext();
         if (e.code === 'KeyH') this.markers.toggle();
         if (e.code === 'Enter' && this.activeJob && this.demolishedCache >= 0.5) this.finishJob();
@@ -471,7 +474,7 @@ class Game {
     const s = this.save;
     const done = Object.keys(s.best).length;
     document.getElementById('career-summary')!.textContent = s.jobsDone
-      ? `Your business: ${money(s.cash)} cash, ${s.owned.length} of 5 machines, ${done} of 7 jobs done.`
+      ? `Your business: ${money(s.cash)} cash, ${s.owned.length} of 6 tools, ${done} of 7 jobs done.`
       : 'Start with $500 and a sledgehammer. First job: an old garden shed.';
   }
 
@@ -485,7 +488,6 @@ class Game {
   private leavePlay(): void {
     this.mode = 'menu';
     this.tool.release();
-    if (this.tool.vehicle) this.selectTool(0);
     this.touchUi?.show(false);
     this.hud.hide();
     this.markers.clear();
@@ -500,6 +502,11 @@ class Game {
     this.session = 'career';
     document.body.classList.add('career');
     this.menus.showBoard(this.save);
+    if (this.save.refund) {
+      this.hud.toast(`The excavators and crane are retired: ${money(this.save.refund)} refunded`, 'info');
+      delete this.save.refund;
+      writeSave(this.save);
+    }
   }
 
   private buy(id: ToolId): void {
@@ -541,7 +548,7 @@ class Game {
       const d = this.sites[i];
       if (d.touched) d.reset(spec.build);
     });
-    (this.tools[1] as ChargesTool).clear();
+    this.charges.clear();
   }
 
   startJob(def: JobDef, bring: ToolId[]): void {
@@ -550,24 +557,13 @@ class Game {
     this.resetSites();
     const view = spec.view!;
     this.player.teleport(view.x, view.z, view.yaw);
-    // Machines you brought are parked on the road by the site; the rest go back to the yard.
-    let k = 0;
-    this.tools.forEach((t, i) => {
-      if (!(t instanceof ExcavatorTool || t instanceof CraneTool)) return;
-      if (bring.includes(t.id as ToolId)) {
-        const side = k++ % 2 === 0 ? 1 : -1;
-        const along = new Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw));
-        const off = (4 + 5 * Math.floor((k - 1) / 2)) * side;
-        t.bringTo(view.x + along.x * off, view.z + along.z * off, view.yaw);
-      } else t.relocate(70 + i * 9, -30, 0);
-    });
     this.job = new JobTracker(SHED_JOB);
     this.activeJob = {
       def,
       site: this.sites[idx],
       bring,
       baseline: this.sites.map((d) => d.demolishedFraction() * d.targetTotal),
-      chargesAtStart: (this.tools[1] as ChargesTool).detonated,
+      chargesAtStart: this.charges.detonated,
       use: {},
     };
     for (const t of this.tools) t.power = toolPower(t.id as ToolId, this.save);
@@ -604,7 +600,7 @@ class Game {
   finishJob(): void {
     const j = this.activeJob;
     if (!j) return;
-    const used = (this.tools[1] as ChargesTool).detonated - j.chargesAtStart;
+    const used = this.charges.detonated - j.chargesAtStart;
     const supplies = j.bring.map((id) => ({ label: `${equip(id).name}: fuel and transport`, cost: equip(id).perJob }));
     if (used) supplies.push({ label: `Charges set off (${used})`, cost: used * CHARGE_COST });
     const t = this.job;
@@ -670,13 +666,15 @@ class Game {
     };
     this.tools = [
       new HammerTool(ctx),
+      new PryBarTool(ctx),
+      new PowerTool(ctx, SAW, this.sparks),
+      new PowerTool(ctx, JACKHAMMER, this.sparks),
+      new PowerTool(ctx, TORCH, this.sparks),
       new ChargesTool(ctx),
-      new ExcavatorTool(ctx, 'mini', 8, 17.5, Math.PI / 2),
-      new ExcavatorTool(ctx, 'full', -12, 17.5, -Math.PI / 2),
-      new CraneTool(ctx, 28, 17.5, Math.PI / 2),
     ];
+    this.charges = this.tools[5] as ChargesTool;
     this.hud.buildToolbar(
-      this.tools.map((t) => t.label),
+      this.tools.map((t) => ({ id: t.id, label: t.label })),
       (i) => {
         if (this.mode === 'playing') this.selectTool(i);
       },
@@ -702,20 +700,18 @@ class Game {
     }
     const t = this.tool;
     this.hud.setTool(i, t.label, t.hint);
-    this.touchUi?.setTool(t.action, t.action2, !t.vehicle);
+    this.touchUi?.setTool(t.action, t.action2, true);
   }
 
   private look(dx: number, dy: number): void {
     const k = this.settings.sens;
-    if (this.tool.vehicle) this.tool.look?.(dx * k, dy * k);
-    else this.player.look(dx * k, dy * k);
+    this.player.look(dx * k, dy * k);
   }
 
   /** Jump to a site's viewpoint (on foot). */
   teleportTo(siteIndex: number): void {
     const spec = SITES[siteIndex];
     if (!spec?.view) return;
-    if (this.tool.vehicle) this.selectTool(0);
     this.player.teleport(spec.view.x, spec.view.z, spec.view.yaw);
     this.siteCursor = siteIndex;
     this.hud.toast(spec.name, 'info');
@@ -768,11 +764,17 @@ class Game {
     });
   }
 
+  private shadowAt = new Vector3();
+
   frame = (): void => {
     const now = performance.now();
     const dtReal = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.step(dtReal);
+    // Centre the shadows a little ahead of where you're looking.
+    const cam = this.stage.camera;
+    this.shadowAt.set(0, 0, -1).applyQuaternion(cam.quaternion).setY(0).normalize().multiplyScalar(9).add(cam.position);
+    this.stage.followShadow(this.shadowAt);
     this.stage.render();
     const ft = performance.now() - now;
     this.trackFrame(dtReal * 1000, ft);
@@ -800,8 +802,7 @@ class Game {
     }
     if (this.mode !== 'paused' && this.mode !== 'loading') {
       this.hurtCooldown -= dt;
-      const driving = this.tool.vehicle;
-      if (!driving) this.player.update(dt, active);
+      this.player.update(dt, active);
       this.tools.forEach((t, i) => t.update(dt, active && i === this.toolIndex));
       this.acc += dt;
       let steps = 0;
@@ -810,7 +811,7 @@ class Game {
         for (const t of this.tools) t.fixedUpdate?.(FIXED_DT);
         this.physics.world.step(this.physics.events);
         this.destruction.processImpacts();
-        if (!driving) this.checkPlayerHits();
+        this.checkPlayerHits();
         this.acc -= FIXED_DT;
         steps++;
       }
@@ -819,6 +820,7 @@ class Game {
       for (const d of this.sites) d.update(dt);
       this.debris.update(dt);
       this.dust.update(dt);
+      this.sparks.update(dt);
       this.markers.update(dt);
       this.updateCoach(dt);
       this.audio.ambience(dt);

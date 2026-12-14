@@ -1,4 +1,5 @@
 import {
+  AdditiveBlending,
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
@@ -304,4 +305,89 @@ function puffTexture(): CanvasTexture {
 /** Helper for debris collisions against a voxel grid placed at `origin`. */
 export function gridSolidTester(grid: VoxelGrid, origin: Vector3, voxel: number): (x: number, y: number, z: number) => boolean {
   return (x, y, z) => grid.get(Math.floor((x - origin.x) / voxel), Math.floor((y - origin.y) / voxel), Math.floor((z - origin.z) / voxel)) !== 0;
+}
+
+const MAX_SPARKS = 400;
+
+/** Bright, fast, short-lived sparks (saws and torches), drawn as additive streak points. */
+export class Sparks {
+  readonly points: Points;
+  private pos = new Float32Array(MAX_SPARKS * 3);
+  private vel = new Float32Array(MAX_SPARKS * 3);
+  private life = new Float32Array(MAX_SPARKS);
+  private alpha = new Float32Array(MAX_SPARKS);
+  private next = 0;
+
+  constructor(parent: Object3D) {
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage));
+    geo.setAttribute('alpha', new BufferAttribute(this.alpha, 1).setUsage(DynamicDrawUsage));
+    const mat = new ShaderMaterial({
+      uniforms: { scale: { value: window.innerHeight * 0.5 } },
+      vertexShader: /* glsl */ `
+        attribute float alpha; varying float vA; uniform float scale;
+        void main() {
+          vA = alpha;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = max(1.5, 0.035 * scale / -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying float vA;
+        void main() {
+          vec2 d = gl_PointCoord - 0.5;
+          float a = smoothstep(0.5, 0.0, length(d)) * vA;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(vec3(1.0, 0.62, 0.22) * (1.5 + vA * 2.0), a);
+        }`,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+    });
+    this.points = new Points(geo, mat);
+    this.points.frustumCulled = false;
+    parent.add(this.points);
+  }
+
+  /** Spray `count` sparks from `p`, mostly along `dir` (unit), at `speed` m/s. */
+  spray(p: Vector3, dir: Vector3, count: number, speed = 5): void {
+    for (let k = 0; k < count; k++) {
+      const i = this.next;
+      this.next = (this.next + 1) % MAX_SPARKS;
+      const o = i * 3;
+      this.pos[o] = p.x;
+      this.pos[o + 1] = p.y;
+      this.pos[o + 2] = p.z;
+      const s = speed * (0.4 + Math.random() * 0.8);
+      this.vel[o] = (dir.x + (Math.random() - 0.5) * 0.9) * s;
+      this.vel[o + 1] = (dir.y + (Math.random() - 0.5) * 0.9) * s;
+      this.vel[o + 2] = (dir.z + (Math.random() - 0.5) * 0.9) * s;
+      this.life[i] = 0.25 + Math.random() * 0.45;
+    }
+  }
+
+  update(dt: number): void {
+    for (let i = 0; i < MAX_SPARKS; i++) {
+      if (this.life[i] <= 0) {
+        this.alpha[i] = 0;
+        continue;
+      }
+      this.life[i] -= dt;
+      const o = i * 3;
+      this.vel[o + 1] -= 9.8 * dt;
+      this.pos[o] += this.vel[o] * dt;
+      this.pos[o + 1] += this.vel[o + 1] * dt;
+      this.pos[o + 2] += this.vel[o + 2] * dt;
+      if (this.pos[o + 1] < 0.02) {
+        this.pos[o + 1] = 0.02;
+        this.vel[o + 1] *= -0.3;
+        this.vel[o] *= 0.5;
+        this.vel[o + 2] *= 0.5;
+      }
+      this.alpha[i] = Math.min(1, this.life[i] * 4);
+    }
+    const g = this.points.geometry;
+    g.attributes.position.needsUpdate = true;
+    g.attributes.alpha.needsUpdate = true;
+  }
 }

@@ -3,7 +3,7 @@
  * Saved in the browser (localStorage), so progress survives a reload.
  */
 
-export type ToolId = 'hammer' | 'charges' | 'mini' | 'excavator' | 'crane';
+export type ToolId = 'hammer' | 'prybar' | 'jackhammer' | 'saw' | 'torch' | 'charges';
 export type Letter = 'S' | 'A' | 'B' | 'C' | 'D' | 'F';
 
 const ORDER: Letter[] = ['F', 'D', 'C', 'B', 'A', 'S'];
@@ -49,7 +49,7 @@ export const JOBS: JobDef[] = [
     timeLimit: 300,
     hazards: 'Picket fence 2 m behind, the owner’s car 1.5 m to the side',
     small: true,
-    suggest: 'Sledgehammer',
+    suggest: 'Sledgehammer, pry bar for the boards and glass',
   },
   {
     id: 'garage',
@@ -62,7 +62,7 @@ export const JOBS: JobDef[] = [
     hazards: 'Car on the drive, the road',
     unlock: { job: 'shed', grade: 'C' },
     small: true,
-    suggest: 'Sledgehammer or mini excavator',
+    suggest: 'Jackhammer for the brick, pry bar for the roof',
   },
   {
     id: 'farmhouse',
@@ -71,11 +71,11 @@ export const JOBS: JobDef[] = [
     location: 'Hollow Farm, west end of the road',
     brief: 'Brick ground floor, timber upstairs, chimney and porch. Everything goes.',
     fee: 9000,
-    timeLimit: 600,
+    timeLimit: 720,
     hazards: 'Garden fence, farm car, the grain silo across the road',
     unlock: { job: 'garage', grade: 'C' },
     small: false,
-    suggest: 'Mini excavator, charges for the chimney',
+    suggest: 'Jackhammer downstairs, cut-off saw for the timber floor',
   },
   {
     id: 'silo',
@@ -88,7 +88,7 @@ export const JOBS: JobDef[] = [
     hazards: 'The warehouse next door',
     unlock: { job: 'farmhouse', grade: 'C' },
     small: false,
-    suggest: 'Charges at the base, or an excavator',
+    suggest: 'Cutting torch on the steel rings, or charges at the base',
   },
   {
     id: 'warehouse',
@@ -97,11 +97,11 @@ export const JOBS: JobDef[] = [
     location: 'Unit 3, north side of the road',
     brief: 'Concrete lower walls, steel frames and trusses, sheet cladding and racking inside.',
     fee: 32000,
-    timeLimit: 840,
+    timeLimit: 1080,
     hazards: 'Grain silo and apartment block on either side, parked cars',
     unlock: { job: 'silo', grade: 'B' },
     small: false,
-    suggest: 'Full excavator',
+    suggest: 'Cutting torch for the frames, jackhammer for the walls',
   },
   {
     id: 'apartment',
@@ -110,11 +110,11 @@ export const JOBS: JobDef[] = [
     location: 'Corner of the high street',
     brief: 'Concrete frame and slabs, plaster infill, balconies and a stair core.',
     fee: 60000,
-    timeLimit: 1080,
+    timeLimit: 1500,
     hazards: 'Warehouse next door, cars on the street',
     unlock: { job: 'warehouse', grade: 'B' },
     small: false,
-    suggest: 'Wrecking ball, full excavator',
+    suggest: 'Explosive charges on the columns, jackhammer to finish',
   },
   {
     id: 'smokestack',
@@ -127,7 +127,7 @@ export const JOBS: JobDef[] = [
     hazards: 'Garage and its car to the west, the road',
     unlock: { job: 'apartment', grade: 'B' },
     small: false,
-    suggest: 'Explosive charges or wrecking ball',
+    suggest: 'Explosive charges cut into one side of the base',
   },
 ];
 
@@ -142,31 +142,34 @@ export interface EquipDef {
 }
 
 export const EQUIPMENT: EquipDef[] = [
-  { id: 'hammer', name: 'Sledgehammer', price: 0, perJob: 40, good: 'Precise interior work', weak: 'Very slow' },
-  { id: 'charges', name: 'Explosive charges', price: 2500, perJob: 100, good: 'Tall structures', weak: 'Costly, unforgiving ($60 per charge set off)' },
-  { id: 'mini', name: 'Mini excavator', price: 6000, perJob: 150, good: 'Small buildings, tight sites', weak: 'Short reach' },
-  { id: 'excavator', name: 'Full excavator', price: 24000, perJob: 450, good: 'Most structures', weak: 'Needs room' },
-  { id: 'crane', name: 'Wrecking ball crane', price: 45000, perJob: 900, good: 'Thick walls', weak: 'Hard to control' },
+  { id: 'hammer', name: 'Sledgehammer', price: 0, perJob: 30, good: 'Anything, a bit at a time', weak: 'Slow and tiring' },
+  { id: 'prybar', name: 'Pry bar', price: 250, perJob: 10, good: 'Wood, glass, shingles, siding', weak: 'Useless on masonry and steel' },
+  { id: 'saw', name: 'Cut-off saw', price: 1800, perJob: 60, good: 'Slicing through wood and walls', weak: 'Thin cut, slow on steel' },
+  { id: 'jackhammer', name: 'Jackhammer', price: 2400, perJob: 90, good: 'Brick and concrete', weak: 'Short reach, poor on wood and steel' },
+  { id: 'torch', name: 'Cutting torch', price: 4500, perJob: 120, good: 'Steel beams and sheet metal', weak: 'Barely touches anything else' },
+  { id: 'charges', name: 'Explosive charges', price: 7500, perJob: 150, good: 'Tall and heavy structures', weak: 'Costly, unforgiving ($60 per charge set off)' },
 ];
 export const CHARGE_COST = 60;
 
-/** Two upgrades per machine; each adds 20% to what it does. */
+/** Two upgrades per tool; each adds 20% to what it does. */
 export const UPGRADES: Record<ToolId, [string, string]> = {
   hammer: ['Heavier forged head', 'Fibreglass shock handle'],
+  prybar: ['Hardened claw', 'Long-reach bar'],
+  saw: ['Diamond blade', 'Twin-stroke motor'],
+  jackhammer: ['Carbide chisel', 'High-pressure compressor'],
+  torch: ['Oxy-propane tip', 'Lance nozzle'],
   charges: ['Shaped charges', 'High-yield mix'],
-  mini: ['Rock teeth bucket', 'Uprated hydraulics'],
-  excavator: ['Heavy-duty bucket', 'High-flow hydraulics'],
-  crane: ['3-tonne ball', 'Hardened steel ball'],
 };
 const UPGRADE_STEP = 0.2;
 /** Upgrade prices: a share of the machine's price (the hammer has its own). */
 export function upgradeCost(id: ToolId, level: number): number {
   if (id === 'hammer') return level === 0 ? 300 : 900;
+  if (id === 'prybar') return level === 0 ? 150 : 450;
   return Math.round((equip(id).price * (level === 0 ? 0.3 : 0.6)) / 50) * 50;
 }
 
 /** Wear per minute of use (% condition). Charges are used up instead. */
-const WEAR_PER_MIN: Record<ToolId, number> = { hammer: 4, charges: 0, mini: 3, excavator: 2.5, crane: 2 };
+const WEAR_PER_MIN: Record<ToolId, number> = { hammer: 4, prybar: 3, saw: 6, jackhammer: 5, torch: 4, charges: 0 };
 export function wearFor(id: ToolId, seconds: number): number {
   return Math.min(40, Math.round((WEAR_PER_MIN[id] * seconds) / 60));
 }
@@ -175,7 +178,7 @@ export function wearFor(id: ToolId, seconds: number): number {
 export function repairCost(id: ToolId, s: Save): number {
   const missing = 100 - (s.condition[id] ?? 100);
   if (missing <= 0) return 0;
-  const base = id === 'hammer' ? 200 : equip(id).price * 0.25;
+  const base = id === 'hammer' ? 200 : id === 'prybar' ? 100 : equip(id).price * 0.25;
   return Math.max(10, Math.round((base * missing) / 100 / 5) * 5);
 }
 
@@ -196,6 +199,8 @@ export interface Save {
   condition: Partial<Record<ToolId, number>>;
   /** Upgrade level 0..2. */
   upgrades: Partial<Record<ToolId, number>>;
+  /** Cash refunded for retired machines on load (shown once). */
+  refund?: number;
 }
 
 const KEY = 'wreckingday.career.v1';
@@ -206,12 +211,29 @@ export function loadSave(): Save {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const s = JSON.parse(raw) as Save;
-      if (typeof s.cash === 'number' && Array.isArray(s.owned)) return structuredClone({ ...START, ...s });
+      if (typeof s.cash === 'number' && Array.isArray(s.owned)) return migrate(structuredClone({ ...START, ...s }));
     }
   } catch {
     /* storage blocked or corrupt: start fresh */
   }
   return structuredClone(START);
+}
+
+/** The excavators and crane were retired: anyone who bought one gets the price back. */
+const RETIRED: Record<string, number> = { mini: 6000, excavator: 24000, crane: 45000 };
+function migrate(s: Save): Save {
+  const valid = new Set(EQUIPMENT.map((e) => e.id as string));
+  let refund = 0;
+  for (const id of s.owned as string[]) refund += RETIRED[id] ?? 0;
+  if (refund) {
+    s.cash += refund;
+    s.refund = refund;
+  }
+  s.owned = s.owned.filter((id) => valid.has(id));
+  for (const k of Object.keys(s.condition)) if (!valid.has(k)) delete s.condition[k as ToolId];
+  for (const k of Object.keys(s.upgrades)) if (!valid.has(k)) delete s.upgrades[k as ToolId];
+  if (refund) writeSave(s);
+  return s;
 }
 
 export function writeSave(s: Save): void {

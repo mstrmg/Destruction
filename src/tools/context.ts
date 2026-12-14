@@ -37,8 +37,6 @@ export interface Tool {
   readonly action2?: string;
   /** Keyboard / mouse hint line while active. */
   readonly hint: string;
-  /** Vehicles take over the camera and movement. */
-  readonly vehicle: boolean;
   /** Damage multiplier from upgrades and wear (1 = new, stock). */
   power: number;
   select(): void;
@@ -52,8 +50,6 @@ export interface Tool {
   secondary?(): void;
   /** Charge ring on the crosshair, 0..1. */
   charge?(): number;
-  /** Vehicles: mouse / touch look. */
-  look?(dx: number, dy: number): void;
   /** Status line for the HUD (e.g. "Charges 3/12"). */
   status?(): string;
 }

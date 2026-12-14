@@ -1,5 +1,7 @@
+import { icon } from './icons';
 
 const $ = (id: string) => document.getElementById(id)!;
+const SHORT: Record<string, string> = { hammer: 'Hammer', prybar: 'Pry bar', saw: 'Saw', jackhammer: 'Jackhammer', torch: 'Torch', charges: 'Charges' };
 
 function money(n: number): string {
   const s = '$' + Math.abs(Math.round(n)).toLocaleString('en-US');
@@ -28,6 +30,10 @@ export class Hud {
 
   update(s: { demolished: number; damage: number; charge: number; status: string }): void {
     $('demolished').textContent = `${(s.demolished * 100).toFixed(s.demolished < 0.1 ? 1 : 0)}%`;
+    const bar = $('demolished-bar');
+    bar.style.width = `${Math.min(100, s.demolished * 100).toFixed(1)}%`;
+    bar.classList.toggle('paid', s.demolished >= 0.5);
+    bar.classList.toggle('full', s.demolished >= 0.95);
     $('damage').textContent = money(s.damage);
     $('damage').style.color = s.damage > 0 ? 'var(--bad)' : '';
     $('charge').style.setProperty('--c', s.charge.toFixed(3));
@@ -36,12 +42,13 @@ export class Hud {
   }
 
   /** Tool bar buttons; `pick` is called with the index when one is tapped or clicked. */
-  buildToolbar(labels: string[], pick: (i: number) => void): void {
+  buildToolbar(tools: { id: string; label: string }[], pick: (i: number) => void): void {
     const bar = $('toolbar');
     bar.innerHTML = '';
-    labels.forEach((l, i) => {
+    tools.forEach((t, i) => {
       const b = document.createElement('button');
-      b.innerHTML = `<kbd>${i + 1}</kbd>${l}`;
+      b.title = t.label;
+      b.innerHTML = `<kbd>${i + 1}</kbd>${icon(t.id)}<span>${SHORT[t.id] ?? t.label}</span>`;
       b.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
         e.preventDefault();
@@ -59,7 +66,7 @@ export class Hud {
   setTool(i: number, label: string, hint: string): void {
     $('toolbar').querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', i === j));
     $('tool-label').textContent = label;
-    $('hint').innerHTML = `${hint} &middot; <b>1-5</b> tools &middot; <b>F3</b> stats<span class="career-only"> &middot; <b>H</b> site labels</span>`;
+    $('hint').innerHTML = `${hint} &middot; <b>1-6</b> tools &middot; <b>F3</b> stats<span class="career-only"> &middot; <b>H</b> site labels</span>`;
   }
 
   /** Teleport buttons in the pause menu. */

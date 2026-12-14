@@ -26,7 +26,6 @@ export class HammerTool implements Tool {
   readonly label = 'Sledgehammer';
   readonly action = 'SWING';
   readonly hint = 'Hold <b>mouse</b> to wind up, release to swing';
-  readonly vehicle = false;
   power = 1;
   readonly hammer: Hammer;
 

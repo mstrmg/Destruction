@@ -5,6 +5,22 @@ import { FIXED_DT, Physics, RAPIER } from './physics';
 import { Piece } from './piece';
 import { StaticWorld } from './world';
 
+/**
+ * Per-material damage multipliers for the current hit (indexed by material id), so a tool
+ * can be good on some materials and poor on others. Set with `withMatScale`.
+ */
+let matScale: Float32Array | null = null;
+
+export function withMatScale<T>(scale: Float32Array | null, f: () => T): T {
+  const prev = matScale;
+  matScale = scale;
+  try {
+    return f();
+  } finally {
+    matScale = prev;
+  }
+}
+
 export type Cause = 'hammer' | 'impact' | 'crack';
 
 export interface DestructionListener {
@@ -197,7 +213,7 @@ export class Destruction {
           const d = c.distanceTo(p);
           if (d > radius) continue;
           const f = 1 - (d / radius) ** 2;
-          const dmg = amount * f * (0.7 + 0.6 * hash3(x + seed, y, z));
+          const dmg = amount * f * (0.7 + 0.6 * hash3(x + seed, y, z)) * (matScale ? matScale[m] : 1);
           if (dmg < 0.5) continue;
           if (dmg >= g.hp[i]) {
             this.destroyWorldCell(x, y, z, cause);
@@ -258,7 +274,7 @@ export class Destruction {
           const d = c.distanceTo(lp);
           if (d > radius) continue;
           const f = 1 - (d / radius) ** 2;
-          const dmg = amount * f * (0.7 + 0.6 * hash3(x + seed, y, z));
+          const dmg = amount * f * (0.7 + 0.6 * hash3(x + seed, y, z)) * (matScale ? matScale[m] : 1);
           if (dmg < 0.5) continue;
           if (dmg >= g.hp[i]) {
             const tag = g.tag[i];

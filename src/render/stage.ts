@@ -27,6 +27,30 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+/** Last pass: a soft vignette and a gentle warm grade, applied after tone mapping. */
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null }, strength: { value: 0.32 } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float strength; varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec2 d = vUv - 0.5;
+      float v = 1.0 - strength * smoothstep(0.25, 0.85, dot(d, d) * 2.2);
+      vec3 col = c.rgb * v;
+      // Lift the shadows a touch toward blue and warm the highlights.
+      float l = dot(col, vec3(0.299, 0.587, 0.114));
+      col += (1.0 - l) * l * vec3(-0.015, 0.0, 0.025) + l * l * vec3(0.03, 0.012, -0.02);
+      gl_FragColor = vec4(col, c.a);
+    }`,
+};
+
+/** Half-size of the sun's shadow box (metres) at each quality. */
+const SHADOW_EXTENT = { high: 30, low: 22 };
 
 export type Quality = 'high' | 'low';
 
@@ -99,12 +123,12 @@ export class Stage {
     sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
     const sc = sun.shadow.camera;
-    sc.left = -18;
-    sc.right = 18;
-    sc.top = 18;
-    sc.bottom = -18;
+    sc.left = -SHADOW_EXTENT.high;
+    sc.right = SHADOW_EXTENT.high;
+    sc.top = SHADOW_EXTENT.high;
+    sc.bottom = -SHADOW_EXTENT.high;
     sc.near = 1;
-    sc.far = 100;
+    sc.far = 160;
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.025;
     sun.shadow.radius = 2.5;
@@ -128,6 +152,7 @@ export class Stage {
     this.bloom = new UnrealBloomPass(new Vector2(size.x, size.y), 0.22, 0.35, 6.0);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+    this.composer.addPass(new ShaderPass(GradeShader));
 
     window.addEventListener('resize', () => this.resize());
   }
@@ -158,12 +183,41 @@ export class Stage {
     this.scene.add(lot);
   }
 
+  private lightRight = new Vector3();
+  private lightUp = new Vector3();
+  private shadowFocus = new Vector3();
+
+  /**
+   * Keep the sun's shadow box centred on where the player is, so every site gets shadows,
+   * not only the first lot. The centre is snapped to whole shadow-map texels in the light's
+   * own frame, which stops shadow edges crawling as you walk.
+   */
+  followShadow(p: Vector3): void {
+    const ext = SHADOW_EXTENT[this.quality];
+    const texel = (2 * ext) / this.sun.shadow.mapSize.x;
+    const dir = this.sunDir;
+    this.lightRight.set(0, 1, 0).cross(dir).normalize();
+    this.lightUp.copy(dir).cross(this.lightRight).normalize();
+    const r = Math.round(p.dot(this.lightRight) / texel) * texel;
+    const u = Math.round(p.dot(this.lightUp) / texel) * texel;
+    const f = p.dot(dir);
+    const c = this.shadowFocus.copy(this.lightRight).multiplyScalar(r).addScaledVector(this.lightUp, u).addScaledVector(dir, f);
+    this.sun.target.position.copy(c);
+    this.sun.position.copy(c).addScaledVector(dir, 70);
+    this.sun.target.updateMatrixWorld();
+  }
+
   setQuality(q: Quality): void {
     this.quality = q;
     this.gtao.enabled = q === 'high';
     this.bloom.enabled = q === 'high';
     this.renderer.setPixelRatio(q === 'high' ? Math.min(window.devicePixelRatio, 1.5) : 1);
     this.sun.shadow.mapSize.set(q === 'high' ? 4096 : 2048, q === 'high' ? 4096 : 2048);
+    const sc = this.sun.shadow.camera;
+    const ext = SHADOW_EXTENT[q];
+    sc.left = sc.bottom = -ext;
+    sc.right = sc.top = ext;
+    sc.updateProjectionMatrix();
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
     this.resize();

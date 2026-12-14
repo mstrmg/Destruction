@@ -1,3 +1,4 @@
+import { icon } from './icons';
 import {
   CHARGE_COST,
   EQUIPMENT,
@@ -63,9 +64,11 @@ export class Menus {
       const el = document.createElement('div');
       el.className = 'job' + (st.ok ? '' : ' locked');
       el.innerHTML = `
-        <div class="t">${esc(job.title)}${best ? `<span class="best">${best.letter}</span>` : ''}</div>
-        <div class="m">${esc(job.location)} &middot; pays <b>${money(job.fee)}</b> &middot; ${clock(job.timeLimit)}</div>
-        <div class="m">${st.ok ? 'Hazards: ' + esc(job.hazards) : esc(st.why)}</div>`;
+        <div class="t">${esc(job.title)}</div>
+        <div class="m">${esc(job.location)}</div>
+        <div class="fee"><b>${money(job.fee)}</b><span>${clock(job.timeLimit)}</span></div>
+        <div class="m why">${st.ok ? 'Hazards: ' + esc(job.hazards) : '&#128274; ' + esc(st.why)}</div>
+        ${best ? `<div class="badge g-${best.letter}">${best.letter}</div>` : ''}`;
       const b = document.createElement('button');
       b.textContent = st.ok ? (best ? 'Again' : 'View') : 'Locked';
       b.disabled = !st.ok;
@@ -86,8 +89,9 @@ export class Menus {
         ? `Condition <b class="${cond < 60 ? 'neg' : ''}">${cond}%</b> &middot; power ${Math.round(toolPower(e.id, save) * 100)}%${fitted ? ' &middot; ' + esc(fitted) : ''}`
         : `${money(e.price)} &middot; ${money(e.perJob)} per job for fuel and transport`;
       el.innerHTML = `
-        <div class="t">${esc(e.name)}</div>
-        <div class="m">Good for: ${esc(e.good)} &middot; Weak: ${esc(e.weak)}</div>
+        <div class="ico">${icon(e.id)}</div>
+        <div class="t">${esc(e.name)}${owned ? '<span class="owned">Owned</span>' : ''}</div>
+        <div class="m"><span class="pos">+</span> ${esc(e.good)} &nbsp; <span class="neg">&minus;</span> ${esc(e.weak)}</div>
         <div class="m">${state}</div>`;
       const acts = document.createElement('div');
       acts.className = 'acts';
@@ -139,7 +143,7 @@ export class Menus {
       label.append(box);
       const cond = Math.round(save.condition[id] ?? 100);
       const worn = id !== 'charges' && cond < 100 ? ` <small class="${cond < 60 ? 'neg' : ''}">(${cond}%)</small>` : '';
-      label.insertAdjacentHTML('beforeend', `<span>${esc(e.name)}${worn}</span><span>${money(e.perJob)}${extra}</span>`);
+      label.insertAdjacentHTML('beforeend', `<span class="ico">${icon(id)}</span><span>${esc(e.name)}${worn}</span><span>${money(e.perJob)}${extra}</span>`);
       bring.appendChild(label);
       boxes.push({ id, box });
     }

@@ -6,39 +6,43 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#111111" />
     <title>Wrecking Day</title>
-    <meta name="claude:search" content="A first-person voxel demolition game. This build is a sandbox test town: a shed, garage, farmhouse, grain silo, warehouse, apartment block and smokestack to knock down with a sledgehammer, explosive charges, a mini excavator, a full excavator and a wrecking-ball crane. Blocky voxels with realistic lighting, and tools drawn flat over the view. Works with mouse and keyboard or touch controls on phones." />
+    <meta name="claude:search" content="A first-person voxel demolition game. Career mode with a job board, or a sandbox town: a shed, garage, farmhouse, grain silo, warehouse, apartment block and smokestack to knock down with a sledgehammer, pry bar, cut-off saw, jackhammer, cutting torch and explosive charges. Blocky voxels with realistic lighting, and tools drawn flat over the view. Works with mouse and keyboard or touch controls on phones." />
     <link rel="stylesheet" href="./src/ui/style.css" />
   </head>
   <body>
     <div id="app"></div>
 
     <div id="hud" class="hidden">
-      <div id="crosshair"><div id="charge"></div></div>
-      <div id="topbar">
-        <div class="stat"><span class="label" id="tool-label">Sledgehammer</span><span id="tool-status">Ready</span></div>
-        <div class="stat career-only" id="timer-stat"><span class="label">Time</span><span id="timer">0:00</span></div>
-        <div class="stat"><span class="label" id="demolished-label">Map wrecked</span><span id="demolished">0%</span></div>
-        <div class="stat" id="damage-stat"><span class="label">Damage</span><span id="damage">$0</span></div>
+      <div id="crosshair"><i></i><i></i><i></i><i></i><div id="charge"></div></div>
+      <div id="jobcard">
+        <div class="jc-head"><span class="label" id="demolished-label">Map wrecked</span><span id="demolished">0%</span></div>
+        <div class="jc-bar"><div id="demolished-bar"></div><i class="career-only" style="left: 50%" title="Paid"></i><i class="career-only" style="left: 95%" title="Full marks"></i></div>
+        <div class="jc-foot">
+          <span class="career-only" id="timer-stat"><span class="label">Time</span> <b id="timer">0:00</b></span>
+          <span id="damage-stat"><span class="label">Damage</span> <b id="damage">$0</b></span>
+        </div>
       </div>
+      <div id="toolinfo"><span id="tool-label">Sledgehammer</span><span id="tool-status">Ready</span></div>
       <div id="toolbar"></div>
       <button id="finish-quick" class="career-only hidden">Finish job</button>
-      <div id="toasts"></div>
       <div id="hint" class="mouse-only"></div>
-      <div id="hint-touch" class="touch-only">Left thumb: move or drive &middot; drag right side: look &middot; tap a tool at the top to switch</div>
+      <div id="hint-touch" class="touch-only">Left thumb: move &middot; drag right side: look &middot; tap a tool at the top to switch</div>
       <div id="stats" class="hidden"></div>
       <div id="hurt"></div>
       <div id="coach" class="hidden"></div>
     </div>
 
+    <div id="toasts"></div>
+
     <div id="start" class="panel-wrap">
       <div class="panel">
-        <div class="eyebrow">Wrecking Day</div>
-        <h1>Demolition, done right</h1>
-        <p class="lead">Run a small wrecking business. Take jobs, bring the right machines, knock the building down without touching anything else, and get paid.</p>
+        <div class="logo"><span>Wrecking</span><span>Day</span></div>
+        <div class="tape"></div>
+        <p class="lead">Run a small wrecking crew. Take a job, bring the right tools, bring the building down without touching anything else, and get paid.</p>
         <p class="tip" id="career-summary"></p>
         <p class="tip touch-only rotate-tip">Best played with your phone sideways.</p>
         <button id="career-btn" disabled>Loading&hellip;</button>
-        <button id="start-btn" class="secondary" disabled>Sandbox: every machine, no clock</button>
+        <button id="start-btn" class="secondary" disabled>Sandbox: every tool, no clock</button>
         <button id="settings-btn" class="secondary">Settings</button>
       </div>
     </div>
@@ -51,7 +55,7 @@
         </div>
         <p class="tip warn hidden" id="debt-note">You're in debt. Only small jobs are offered until you're back above $0.</p>
         <div id="job-list"></div>
-        <h3>Equipment</h3>
+        <h3>Tools</h3>
         <div id="shop-list"></div>
         <div class="row-btns">
           <button id="board-menu-btn" class="secondary">Main menu</button>

@@ -234,6 +234,88 @@ export class Audio {
   }
 
   /** Steel bucket or ball grinding into material. */
+  private motorNodes: { osc: OscillatorNode; lfo: OscillatorNode; noise: AudioBufferSourceNode; gain: GainNode; kind: string } | null = null;
+
+  /** A running hand power tool: 'jack' (pneumatic hammering), 'saw' (whine), 'torch' (hiss), or null to stop. */
+  motor(kind: 'jack' | 'saw' | 'torch' | null, load = 0): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    if (this.motorNodes && this.motorNodes.kind !== kind) {
+      const m = this.motorNodes;
+      m.gain.gain.setTargetAtTime(0, now, 0.05);
+      setTimeout(() => {
+        m.osc.stop();
+        m.lfo.stop();
+        m.noise.stop();
+      }, 300);
+      this.motorNodes = null;
+    }
+    if (!kind) return;
+    if (!this.motorNodes) {
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      const osc = ctx.createOscillator();
+      const oscG = ctx.createGain();
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noise;
+      noise.loop = true;
+      const nf = ctx.createBiquadFilter();
+      const nG = ctx.createGain();
+      // An LFO chops the sound for the jackhammer's blows (and adds a wobble otherwise).
+      const lfo = ctx.createOscillator();
+      const lfoG = ctx.createGain();
+      const chop = ctx.createGain();
+      if (kind === 'jack') {
+        osc.type = 'square';
+        osc.frequency.value = 70;
+        oscG.gain.value = 0.25;
+        nf.type = 'bandpass';
+        nf.frequency.value = 900;
+        nG.gain.value = 0.9;
+        lfo.type = 'square';
+        lfo.frequency.value = 16;
+        lfoG.gain.value = 0.5;
+        chop.gain.value = 0.5;
+      } else if (kind === 'saw') {
+        osc.type = 'sawtooth';
+        osc.frequency.value = 210;
+        oscG.gain.value = 0.35;
+        nf.type = 'highpass';
+        nf.frequency.value = 2500;
+        nG.gain.value = 0.35;
+        lfo.type = 'sine';
+        lfo.frequency.value = 7;
+        lfoG.gain.value = 0.08;
+        chop.gain.value = 0.92;
+      } else {
+        osc.type = 'sine';
+        osc.frequency.value = 55;
+        oscG.gain.value = 0.15;
+        nf.type = 'bandpass';
+        nf.frequency.value = 1700;
+        nf.Q.value = 0.6;
+        nG.gain.value = 1.1;
+        lfo.type = 'sine';
+        lfo.frequency.value = 11;
+        lfoG.gain.value = 0.12;
+        chop.gain.value = 0.88;
+      }
+      lfo.connect(lfoG).connect(chop.gain);
+      osc.connect(oscG).connect(chop);
+      noise.connect(nf).connect(nG).connect(chop);
+      chop.connect(gain).connect(this.master);
+      osc.start();
+      lfo.start();
+      noise.start();
+      this.motorNodes = { osc, lfo, noise, gain, kind };
+    }
+    const m = this.motorNodes;
+    const base = kind === 'jack' ? 0.16 : kind === 'saw' ? 0.09 : 0.07;
+    m.gain.gain.setTargetAtTime(base * (1 + load * 0.6), now, 0.04);
+    if (kind === 'saw') m.osc.frequency.setTargetAtTime(210 - load * 60, now, 0.08);
+  }
+
   grind(kind: SoundKind, v: number): void {
     if (!this.ctx || !this.throttle('grind', 0.09)) return;
     if (kind === 'metal') this.tone(300 + Math.random() * 200, 0.15, 0.12 * v, 'square', 0.8);

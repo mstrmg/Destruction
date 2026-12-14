@@ -85,6 +85,8 @@ export class HammerSprite {
   private strike = 0;
   private bobX = 0;
   private bobY = 0;
+  private jx = 0;
+  private jy = 0;
   private lastKey = '';
   private prevFrame = -1;
   private scale = 1;
@@ -126,20 +128,30 @@ export class HammerSprite {
     this.bobY = Math.abs(Math.sin(phase * 0.5)) * 14 * amount;
   }
 
+  /** Extra screen offset in design pixels (vibrating power tools). */
+  setJitter(x: number, y: number): void {
+    this.jx = x;
+    this.jy = y;
+  }
+
+  show(on: boolean): void {
+    this.canvas.style.display = on ? '' : 'none';
+  }
+
   update(_dt: number): void {
     if (!this.frames.length) return;
     const a = this.strike > 0 ? Math.min(1.1, this.strike) : -this.windup;
     const f = Math.max(0, Math.min(FRAMES - 1, Math.round(((Math.min(1, a) + 1) / 2) * (FRAMES - 1))));
     // Recovery overshoots past the last strike frame; show that as a downward nudge.
     const extra = a > 1 ? (a - 1) * 160 : 0;
-    const key = `${f}|${extra.toFixed(0)}|${this.bobX.toFixed(0)}|${this.bobY.toFixed(0)}|${this.canvas.width}`;
+    const key = `${f}|${extra.toFixed(0)}|${(this.bobX + this.jx).toFixed(0)}|${(this.bobY + this.jy).toFixed(0)}|${this.canvas.width}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
     const c = this.ctx;
     c.clearRect(0, 0, this.canvas.width, this.canvas.height);
     const s = this.scale;
-    const ox = (this.canvas.width - DESIGN_W * s) / 2 + this.bobX * s;
-    const oy = (this.bobY + extra) * s;
+    const ox = (this.canvas.width - DESIGN_W * s) / 2 + (this.bobX + this.jx) * s;
+    const oy = (this.bobY + this.jy + extra) * s;
     const draw = (fr: Frame) => c.drawImage(fr.img, ox + fr.x * s, oy + fr.y * s, fr.img.width * s, fr.img.height * s);
     // Fast swings leave a faint after-image of the previous frame.
     if (this.strike > 0.05 && this.strike < 1 && this.prevFrame >= 0 && this.prevFrame !== f && Math.abs(this.prevFrame - f) <= 4) {

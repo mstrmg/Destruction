@@ -75,7 +75,6 @@ export class ChargesTool implements Tool {
   readonly action = 'PLACE';
   readonly action2 = 'BOOM';
   readonly hint = '<b>Click</b> to stick a charge &middot; <b>F</b> or <b>right click</b> to detonate';
-  readonly vehicle = false;
   power = 1;
   private sprite: HammerSprite;
   private placed: Placed[] = [];
