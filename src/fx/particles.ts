@@ -157,6 +157,8 @@ export class Dust {
   private vel = new Float32Array(MAX_DUST * 3);
   private life = new Float32Array(MAX_DUST);
   private maxLife = new Float32Array(MAX_DUST);
+  /** Air drag per particle (1/s): clouds roll out fast and slow down. */
+  private drag = new Float32Array(MAX_DUST);
   private size: Float32Array;
   private alpha: Float32Array;
   private tint: Float32Array;
@@ -212,6 +214,7 @@ export class Dust {
       this.vel[o + 1] = Math.random() * 0.35;
       this.vel[o + 2] = (Math.random() - 0.5) * 0.6;
       const life = 1.8 + Math.random() * 2.2;
+      this.drag[i] = 0;
       this.life[i] = life;
       this.maxLife[i] = life;
       this.size[i] = sizeBase * (0.6 + Math.random() * 0.8);
@@ -219,6 +222,36 @@ export class Dust {
       this.tint[o] = tint.r * 0.55 + 0.32;
       this.tint[o + 1] = tint.g * 0.55 + 0.3;
       this.tint[o + 2] = tint.b * 0.55 + 0.27;
+    }
+  }
+
+  /**
+   * A heavy landing: a low ring of dust rolling out along the ground from `p`, thick at
+   * first and slowly thinning. `strength` 0..1.
+   */
+  cloud(p: Vector3, tint: Color, strength: number): void {
+    const count = Math.round(14 + 46 * strength);
+    for (let k = 0; k < count; k++) {
+      const i = this.next;
+      this.next = (this.next + 1) % MAX_DUST;
+      const o = i * 3;
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 0.8;
+      const speed = (1.2 + Math.random() * 2.8) * (0.6 + strength);
+      this.pos[o] = p.x + Math.cos(a) * r;
+      this.pos[o + 1] = Math.max(0.15, p.y * 0.3) + Math.random() * 0.4;
+      this.pos[o + 2] = p.z + Math.sin(a) * r;
+      this.vel[o] = Math.cos(a) * speed;
+      this.vel[o + 1] = 0.15 + Math.random() * 0.5;
+      this.vel[o + 2] = Math.sin(a) * speed;
+      this.drag[i] = 1.4;
+      const life = 3 + Math.random() * 3.5;
+      this.life[i] = life;
+      this.maxLife[i] = life;
+      this.size[i] = (0.9 + Math.random() * 1.4) * (0.7 + 0.6 * strength);
+      this.tint[o] = tint.r * 0.45 + 0.36;
+      this.tint[o + 1] = tint.g * 0.45 + 0.34;
+      this.tint[o + 2] = tint.b * 0.45 + 0.31;
     }
   }
 
@@ -230,6 +263,13 @@ export class Dust {
       }
       this.life[i] -= dt;
       const o = i * 3;
+      if (this.drag[i] > 0) {
+        const k = Math.max(0, 1 - this.drag[i] * dt);
+        this.vel[o] *= k;
+        this.vel[o + 1] *= k;
+        this.vel[o + 2] *= k;
+        this.size[i] += dt * 0.25; // billows as it spreads
+      }
       this.pos[o] += this.vel[o] * dt + 0.08 * dt; // light breeze
       this.pos[o + 1] += this.vel[o + 1] * dt;
       this.pos[o + 2] += this.vel[o + 2] * dt;

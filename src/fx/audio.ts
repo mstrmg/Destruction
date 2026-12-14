@@ -109,6 +109,15 @@ export class Audio {
     this.burst(3000, 0.7, 0.25, 0.4 * v, 'bandpass', 0.01);
   }
 
+  /** A big section hitting the ground: a deep thud that rolls on. */
+  rumble(strength: number, distance: number): void {
+    if (!this.ctx || !this.throttle('rumble', 0.25)) return;
+    const v = Math.min(1, strength) * Math.min(1, 10 / Math.max(4, distance));
+    this.tone(34 + Math.random() * 8, 1.6, 0.9 * v, 'sine', 0.3);
+    this.burst(140, 0.6, 1.4, 0.9 * v, 'lowpass');
+    this.burst(600, 0.8, 0.5, 0.35 * v, 'lowpass', 0.05);
+  }
+
   /** Charge stuck to a surface. */
   place(): void {
     if (!this.throttle('place', 0.08)) return;

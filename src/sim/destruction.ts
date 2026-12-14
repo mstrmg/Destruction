@@ -39,7 +39,25 @@ const S = {
   gen: 1,
   gen2: 1,
 };
+const DOWN_LAST: [number, number, number][] = [
+  [0, 1, 0],
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+  [0, -1, 0],
+];
+/** Scratch for the time-sliced load check (one site at a time). */
+const L = { stamp: new Uint32Array(0), local: new Int32Array(0), gen: 1 };
+let loadOwner: Destruction | null = null;
+/** Time the load check may take per frame (ms). */
+const LOAD_SLICE_MS = 4;
 function ensureScratch(n: number): void {
+  if (L.stamp.length < n) {
+    L.stamp = new Uint32Array(n);
+    L.local = new Int32Array(n);
+    L.gen = 1;
+  }
   if (S.stamp.length >= n) return;
   S.stamp = new Uint32Array(n);
   S.local = new Int32Array(n);
@@ -59,6 +77,21 @@ const N6 = [
   [0, 1, 0],
 ];
 
+/** Per-material numbers for the hot loops (index = material id). */
+const LUT = (() => {
+  const kg = new Float32Array(256);
+  const cap = new Float32Array(256).fill(1);
+  const glass = new Uint8Array(256);
+  for (let m = 1; m < 256; m++) {
+    const d = matDef(m);
+    if (!d) continue;
+    kg[m] = d.kg;
+    cap[m] = d.capacity;
+    glass[m] = isTransparent(m) ? 1 : 0;
+  }
+  return { kg, cap, glass };
+})();
+
 /**
  * Owns everything that breaks: applying damage, finding sections that lost support,
  * spawning and splitting falling pieces, and turning impacts into more damage.
@@ -70,9 +103,6 @@ export class Destruction {
   private loadTimer = 0;
   private get stamp(): Uint32Array {
     return S.stamp;
-  }
-  private get local(): Int32Array {
-    return S.local;
   }
   /** World cells already scheduled to break loose. */
   private pending: Uint8Array;
@@ -97,6 +127,9 @@ export class Destruction {
     return S.stack;
   }
   private tmpV = new Vector3();
+  private loadIt: Generator<void, { maxRatio: number; cracked: number }> | null = null;
+  private loadDeadline = 0;
+  private loadBuf = { order: new Int32Array(0), dist: new Int32Array(0), load: new Float32Array(0) };
   private tmpM = new Matrix4();
   private tmpInv = new Matrix4();
   private c3: [number, number, number] = [0, 0, 0];
@@ -372,10 +405,19 @@ export class Destruction {
     this.timings.islands = lap();
     // Overloaded members crack, a few at a time, so collapses progress over a moment.
     this.loadTimer -= dt;
-    if (this.loadSeeds && this.loadTimer <= 0) {
+    if (!this.loadIt && this.loadSeeds && this.loadTimer <= 0 && !loadOwner) {
       this.loadSeeds = false;
       this.loadTimer = 0.06;
-      this.checkLoads();
+      loadOwner = this;
+      this.loadIt = this.loadPass(true, () => performance.now() > this.loadDeadline);
+    }
+    if (this.loadIt) {
+      // Big buildings are checked over several frames, a few ms at a time.
+      this.loadDeadline = performance.now() + LOAD_SLICE_MS;
+      if (this.loadIt.next().done) {
+        this.loadIt = null;
+        loadOwner = null;
+      }
     }
     this.timings.loads = lap();
     // Pieces that lost voxels rebuild or split.
@@ -431,7 +473,10 @@ export class Destruction {
           grounded = true;
           break;
         }
-        for (const [dx, dy, dz] of N6) {
+        // Downward neighbour pushed last so it is searched first: most searches hit the
+        // ground in a straight line instead of wandering round the whole building.
+        for (let q = 0; q < 6; q++) {
+          const [dx, dy, dz] = DOWN_LAST[q];
           const nx = c[0] + dx,
             ny = c[1] + dy,
             nz = c[2] + dz;
@@ -599,6 +644,10 @@ export class Destruction {
   /** Put the site back as built: drop every piece and rebuild the grid from scratch. */
   reset(build: (g: VoxelGrid) => void): void {
     for (const p of [...this.pieces]) this.removePiece(p);
+    if (this.loadIt) {
+      this.loadIt = null;
+      loadOwner = null;
+    }
     this.queue.length = 0;
     this.pending.fill(0);
     this.seeds.length = 0;
@@ -725,64 +774,86 @@ export class Destruction {
    * Uses flat typed arrays: this runs repeatedly during a collapse.
    */
   checkLoads(apply = true): { maxRatio: number; cracked: number } {
+    const it = this.loadPass(apply, () => false);
+    let r = it.next();
+    while (!r.done) r = it.next();
+    return r.value;
+  }
+
+  /**
+   * The load check as a resumable pass: it yields whenever `late()` says the frame's budget
+   * is spent, so a big building is checked over several frames instead of in one hitch.
+   * The grid can change between slices; cells broken meanwhile are simply skipped.
+   * Uses its own scratch (L), so other sites and island searches can run in between.
+   */
+  private *loadPass(apply: boolean, late: () => boolean): Generator<void, { maxRatio: number; cracked: number }> {
     const g = this.world.grid;
-    const id = ++this.gen;
-    const stamp = this.stamp;
-    const local = this.local;
+    const id = ++L.gen;
+    const stamp = L.stamp;
+    const local = L.local;
     const n0 = this.targetCells.length;
-    const order = new Int32Array(n0);
-    const dist = new Int32Array(n0);
-    const load = new Float32Array(n0);
+    if (this.loadBuf.order.length < n0)
+      this.loadBuf = { order: new Int32Array(n0), dist: new Int32Array(n0), load: new Float32Array(n0) };
+    const { order, dist, load } = this.loadBuf;
+    const KG = LUT.kg,
+      CAP = LUT.cap,
+      GLASS = LUT.glass;
+    const mat = g.mat,
+      tag = g.tag,
+      pending = this.pending;
     const sx = g.sx,
       sxy = g.sx * g.sy;
-    // The shed sits well inside the grid, so neighbour indices never wrap.
+    // Sites sit well inside their grids, so neighour indices never wrap.
     const D = [-sx, 1, -1, sxy, -sxy, sx];
     let n = 0;
-    // Anchors: shed voxels resting on the slab or the ground.
-    for (const i of this.targetCells) {
-      if (g.tag[i] !== Tag.Target || this.pending[i]) continue;
+    // Anchors: building voxels resting on a slab or the ground.
+    for (let t = 0; t < n0; t++) {
+      if ((t & 4095) === 0 && late()) yield;
+      const i = this.targetCells[t];
+      if (tag[i] !== Tag.Target || pending[i]) continue;
       const y = ((i / sx) | 0) % g.sy;
       const below = i - sx;
-      if (y === 0 || (g.mat[below] && g.tag[below] !== Tag.Target)) {
+      if (y === 0 || (mat[below] && tag[below] !== Tag.Target)) {
         stamp[i] = id;
         local[i] = n;
         dist[n] = 0;
         order[n++] = i;
       }
     }
-    // Breadth-first distance from the anchors through shed voxels. No load path
-    // continues out of glass.
+    // Breadth-first distance from the anchors. No load path continues out of glass.
     for (let h = 0; h < n; h++) {
+      if ((h & 4095) === 0 && late()) yield;
       const i = order[h];
-      const fromGlass = isTransparent(g.mat[i]);
-      for (const dd of D) {
-        const j = i + dd;
-        if (g.tag[j] !== Tag.Target || stamp[j] === id || this.pending[j]) continue;
-        if (fromGlass && !isTransparent(g.mat[j])) continue;
+      const fromGlass = GLASS[mat[i]];
+      for (let q = 0; q < 6; q++) {
+        const j = i + D[q];
+        if (tag[j] !== Tag.Target || stamp[j] === id || pending[j]) continue;
+        if (fromGlass && !GLASS[mat[j]]) continue;
         stamp[j] = id;
         local[j] = n;
         dist[n] = dist[h] + 1;
         order[n++] = j;
       }
     }
-    for (let k = 0; k < n; k++) load[k] = matDef(g.mat[order[k]]).kg;
+    for (let k = 0; k < n; k++) load[k] = KG[mat[order[k]]];
     const sup = new Int32Array(6);
     for (let k = n - 1; k >= 0; k--) {
+      if ((k & 4095) === 0 && late()) yield;
       const d = dist[k];
       if (d === 0) continue;
       const i = order[k];
-      const selfGlass = isTransparent(g.mat[i]);
+      const selfGlass = GLASS[mat[i]];
       let ns = 0;
       // Glass carries only its own weight: route other load around it when possible.
       // Pass 0: neighbours one step closer. Pass 1: any closer neighbour (a header over
       // a window leans on its sides). Glass never takes load from anything but glass.
       for (let pass = 0; pass < 2 && ns === 0; pass++) {
-        for (const dd of D) {
-          const j = i + dd;
+        for (let q = 0; q < 6; q++) {
+          const j = i + D[q];
           if (stamp[j] !== id) continue;
           const lj = local[j];
           if (pass === 0 ? dist[lj] !== d - 1 : dist[lj] >= d) continue;
-          if (!selfGlass && isTransparent(g.mat[j])) continue;
+          if (!selfGlass && GLASS[mat[j]]) continue;
           sup[ns++] = lj;
         }
       }
@@ -795,8 +866,9 @@ export class Destruction {
     const c = this.c3;
     for (let k = 0; k < n; k++) {
       // Panes only carry their own weight; they break from hits, not load.
-      if (isTransparent(g.mat[order[k]])) continue;
-      const r = load[k] / matDef(g.mat[order[k]]).capacity;
+      const m = mat[order[k]];
+      if (!m || GLASS[m]) continue;
+      const r = load[k] / CAP[m];
       if (r > maxRatio) maxRatio = r;
       if (r > 1 || (!apply && r > 0.5)) over.push([k, r]);
     }
@@ -808,8 +880,10 @@ export class Destruction {
       });
       return { maxRatio, cracked: 0 };
     }
-    if (this.checkTopple(order, dist, n, id)) return { maxRatio, cracked: -1 };
-    const failing = over.filter(([, r]) => r > 1);
+    if (late()) yield;
+    const toppled = yield* this.checkTopple(order, dist, n, id, late);
+    if (toppled) return { maxRatio, cracked: -1 };
+    const failing = over.filter(([k, r]) => r > 1 && mat[order[k]]);
     if (!failing.length) return { maxRatio, cracked: 0 };
     const nc = Math.min(failing.length, Math.max(5, failing.length >> 2));
     for (let k = 0; k < nc; k++) {
@@ -826,17 +900,18 @@ export class Destruction {
    * outside the footprint of what still holds it up, cut it loose and let the physics
    * tip it over toward the side that lost its support.
    */
-  private checkTopple(order: Int32Array, dist: Int32Array, n: number, id: number): boolean {
+  private *checkTopple(order: Int32Array, dist: Int32Array, n: number, id: number, late: () => boolean): Generator<void, boolean> {
     const g = this.world.grid;
     const c = this.c3;
-    const local = this.local;
-    const stamp = this.stamp;
+    const local = L.local;
+    const stamp = L.stamp;
     const sx = g.sx,
       sxy = g.sx * g.sy;
     const D = [-sx, 1, -1, sxy, -sxy, sx];
     const comp = new Int32Array(n);
     let toppled = false;
     let cid = 0;
+    let steps = 0;
     const stack: number[] = [];
     for (let s = 0; s < n; s++) {
       if (comp[s]) continue;
@@ -852,22 +927,25 @@ export class Destruction {
         az0 = 1e9,
         az1 = -1e9;
       while (stack.length) {
+        if ((++steps & 4095) === 0 && late()) yield;
         const k = stack.pop()!;
         const i = order[k];
+        if (!g.mat[i]) continue;
         cells.push(i);
-        g.coords(i, c);
-        const kg = matDef(g.mat[i]).kg;
+        const kg = LUT.kg[g.mat[i]];
+        const cx = i % sx;
+        const cz = (i / sxy) | 0;
         mass += kg;
-        mx += kg * c[0];
-        mz += kg * c[2];
+        mx += kg * cx;
+        mz += kg * cz;
         if (dist[k] === 0) {
-          ax0 = Math.min(ax0, c[0]);
-          ax1 = Math.max(ax1, c[0]);
-          az0 = Math.min(az0, c[2]);
-          az1 = Math.max(az1, c[2]);
+          if (cx < ax0) ax0 = cx;
+          if (cx > ax1) ax1 = cx;
+          if (cz < az0) az0 = cz;
+          if (cz > az1) az1 = cz;
         }
-        for (const dd of D) {
-          const j = i + dd;
+        for (let q = 0; q < 6; q++) {
+          const j = i + D[q];
           if (stamp[j] !== id) continue;
           const lj = local[j];
           if (!comp[lj]) {

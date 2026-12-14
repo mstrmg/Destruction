@@ -22,6 +22,7 @@ import { HammerTool } from './tools/hammerTool';
 import { ChargesTool } from './tools/charges';
 import { CraneTool, ExcavatorTool } from './tools/vehicles';
 const params = new URLSearchParams(location.search);
+const now = () => performance.now() / 1000;
 
 type Mode = 'loading' | 'menu' | 'playing' | 'paused';
 
@@ -77,6 +78,7 @@ class Game {
   private qualityChecked = false;
   private playTime = 0;
   private lastCarToast = 0;
+  private lastCloud = 0;
   private pendingCarCost = 0;
   private pendingFenceCost = 0;
   private hurtCooldown = 0;
@@ -119,6 +121,14 @@ class Game {
         const d = pos.distanceTo(this.stage.camera.position);
         this.player.shake = Math.min(1, this.player.shake + Math.min(0.6, impulse / 3000) / Math.max(1, d * 0.4));
         if (hitTag === Tag.Car && impulse > 60) this.audio.carAlarm();
+        // Heavy landings roll a dust cloud out along the ground and shake the ground.
+        if (impulse > 600 && now() - this.lastCloud > 0.18) {
+          this.lastCloud = now();
+          const k = Math.min(1, (impulse - 600) / 8000);
+          this.dust.cloud(pos, matColor(mat || 1), k);
+          this.audio.rumble(0.4 + k * 0.6, d);
+          this.player.shake = Math.min(1, this.player.shake + (0.15 + 0.5 * k) / Math.max(1, d * 0.25));
+        }
       },
       onCreak: () => this.audio.creak(),
     };
