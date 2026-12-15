@@ -12,7 +12,7 @@ import { Audio } from './fx/audio';
 import { Player } from './player/player';
 import { TouchControls, isTouchDevice } from './ui/touch';
 import { JobTracker, SHED_JOB } from './game/job';
-import { CHARGE_COST, UPGRADES, equip, gradeJob, loadSave, repairCost, resetSave, toolPower, upgradeCost, writeSave, type JobDef, type Save, type ToolId } from './game/career';
+import { CHARGE_COST, JOBS, SCRAP_PRICE, UPGRADES, contractFor, equip, gradeJob, loadSave, repairCost, resetSave, toolPower, upgradeCost, writeSave, type JobDef, type Save, type ToolId } from './game/career';
 import { Menus, money } from './ui/menus';
 import { SiteMarkers } from './ui/siteMarkers';
 import { loadSettings, saveSettings, type QualityPref } from './game/settings';
@@ -38,6 +38,8 @@ interface ActiveJob {
   /** Voxels already down on every other site when the job started. */
   baseline: number[];
   chargesAtStart: number;
+  /** Standing scrap-metal voxels by material at the start. */
+  metalStart: Record<number, number>;
   /** Seconds each tool was in hand. */
   use: Partial<Record<ToolId, number>>;
 }
@@ -182,7 +184,7 @@ class Game {
     if (params.has('timing')) console.log(`[timing] init total ${(performance.now() - t0).toFixed(0)} ms`);
     this.mode = 'menu';
     this.menus = new Menus({
-      takeJob: (job) => this.menus.showBriefing(job, this.save),
+      takeJob: (job) => this.menus.showBriefing(contractFor(job, this.save), this.save),
       buy: (id) => this.buy(id),
       repair: (id) => this.repair(id),
       upgrade: (id) => this.upgrade(id),
@@ -474,7 +476,7 @@ class Game {
     const s = this.save;
     const done = Object.keys(s.best).length;
     document.getElementById('career-summary')!.textContent = s.jobsDone
-      ? `Your business: ${money(s.cash)} cash, ${s.owned.length} of 6 tools, ${done} of 7 jobs done.`
+      ? `Your business: ${money(s.cash)} cash, ${s.owned.length} of 6 tools, ${done} of ${JOBS.length} jobs done.`
       : 'Start with $500 and a sledgehammer. First job: an old garden shed.';
   }
 
@@ -564,6 +566,7 @@ class Game {
       bring,
       baseline: this.sites.map((d) => d.demolishedFraction() * d.targetTotal),
       chargesAtStart: this.charges.detonated,
+      metalStart: this.countMetal(this.sites[idx]),
       use: {},
     };
     for (const t of this.tools) t.power = toolPower(t.id as ToolId, this.save);
@@ -597,6 +600,17 @@ class Game {
     return { voxels, cost: voxels * NEIGHBOUR_VOXEL_COST };
   }
 
+  /** Standing target voxels of each scrap metal on a site. */
+  private countMetal(site: Destruction): Record<number, number> {
+    const g = site.world.grid;
+    const out: Record<number, number> = {};
+    for (let i = 0; i < g.mat.length; i++) {
+      const m = g.mat[i];
+      if (m && g.tag[i] === Tag.Target && SCRAP_PRICE[m]) out[m] = (out[m] ?? 0) + 1;
+    }
+    return out;
+  }
+
   finishJob(): void {
     const j = this.activeJob;
     if (!j) return;
@@ -609,7 +623,18 @@ class Game {
     if (t.carVoxels) damage.push({ label: 'Car repairs', voxels: t.carVoxels, cost: t.carCost });
     const n = this.neighbourDamage();
     if (n.voxels) damage.push({ label: 'Neighbouring buildings', voxels: n.voxels, cost: n.cost });
-    const result = gradeJob(j.def, this.save, { demolished: j.site.demolishedFraction(), elapsed: this.elapsed, supplies, damage, use: j.use });
+    if (j.def.twist === 'careful') for (const d of damage) d.cost *= 2;
+    // Scrap: metal cut out of the building is sold by weight, but only in proportion to
+    // how much of the building is actually down (cutting a few legs and leaving the
+    // rest standing doesn't fill a skip).
+    const down = j.site.demolishedFraction();
+    const left = this.countMetal(j.site);
+    let scrap = 0;
+    for (const [m, n0] of Object.entries(j.metalStart)) scrap += Math.max(0, n0 - (left[+m] ?? 0)) * (SCRAP_PRICE[+m] ?? 0);
+    scrap *= Math.min(1, down / 0.95);
+    if (j.def.twist === 'scrap') scrap *= 2;
+    const extras = scrap >= 1 ? [{ label: j.def.twist === 'scrap' ? 'Scrap metal sold (double rate)' : 'Scrap metal sold', amount: Math.round(scrap) }] : [];
+    const result = gradeJob(j.def, this.save, { demolished: down, elapsed: this.elapsed, supplies, damage, use: j.use, extras });
     this.leavePlay();
     this.activeJob = null;
     this.audio.cash();

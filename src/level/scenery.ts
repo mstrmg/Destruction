@@ -23,7 +23,7 @@ export function buildScenery(material: MeshPhysicalMaterial): Group {
     [27, -3, 1.2],
     [4.4, 28, 1.1],
     [-44, 6, 1.3],
-    [46, 10, 1.2],
+    [58, 8, 1.2],
     [-44, 40, 1.1],
     [27, 40, 1.4],
     [50, 30, 1.0],

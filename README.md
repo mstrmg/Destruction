@@ -18,8 +18,12 @@ There are two ways to play from the title screen:
   down and over every protected car, fence and neighbouring building nearby (H shows them again).
 - **Sandbox**: every tool, no clock, jump between buildings with T.
 
-- Buildings: garden shed, garage, two-storey farmhouse, grain silo, warehouse, apartment
-  block and a brick smokestack, each on its own lot along a street, plus cars and fences.
+- Buildings: garden shed, garage, timber barn, two-storey farmhouse, grain silo, steel radio
+  mast, warehouse, apartment block and a brick smokestack, each on its own lot along a street,
+  plus cars and fences.
+- Contracts: some jobs on the board come with a twist (rush job: less time, more pay; fussy
+  client: damage billed double, more pay; scrap deal: scrap pays double). Steel, chrome and
+  sheet metal you bring down are sold as scrap, in proportion to how much of the building is down.
   Damage to cars and fences is still counted.
 - Tools, all handheld: sledgehammer, pry bar, cut-off saw, jackhammer, cutting torch and
   explosive charges. Each is strong on some materials and weak on others. (The excavators

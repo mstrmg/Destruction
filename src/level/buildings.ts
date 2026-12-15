@@ -192,7 +192,8 @@ export function buildFarmhouse(g: VoxelGrid, m: number): void {
   for (const px of [xm - 30, xm + 28]) fill(g, px, 2, z1 + 12, px + 2, 24, z1 + 14, Mat.Beam);
   for (let z = z1; z < z1 + 15; z++) {
     const y = 26 - Math.round((z - z1) * 0.15);
-    fill(g, xm - 31, y, z, xm + 31, y + 1, z + 1, Mat.Shingle);
+    // Two thick so each step of the slope shares a face with the next.
+    fill(g, xm - 31, y, z, xm + 31, y + 2, z + 1, Mat.Shingle);
   }
   assignParts(g, x0, z0, x1, z1, top + 1, [fy - 1]);
 }
@@ -499,4 +500,150 @@ export function buildFence(g: VoxelGrid, x0: number, x1: number, z: number, heig
   }
   fill(g, x1 - 2, 0, z, x1, 1, z + 2, Mat.Concrete, F);
   fill(g, x1 - 2, 1, z, x1, height + 1, z + 2, Mat.Timber, F);
+}
+
+// ---------------------------------------------------------------------- barn
+
+export const BARN = { w: 120, d: 90, wall: 42, ridge: 78 };
+
+/**
+ * Timber barn: a frame of heavy posts and a top plate, red board siding, big doors at
+ * both gable ends, a corrugated sheet roof on timber rafters and hay stacked inside.
+ */
+export function buildBarn(g: VoxelGrid, m: number): void {
+  const { w, d, wall, ridge } = BARN;
+  const x0 = m,
+    z0 = m,
+    x1 = m + w,
+    z1 = m + d;
+  fill(g, x0 - 2, 0, z0 - 2, x1 + 2, 1, z1 + 2, Mat.Concrete, Tag.Slab);
+  // Posts every 3 m along the long walls, plus the corners; a plate along the top.
+  for (let x = x0; x < x1; x += 30) {
+    const px = Math.min(x, x1 - 3);
+    fill(g, px, 1, z0, px + 3, wall + 1, z0 + 3, Mat.Beam);
+    fill(g, px, 1, z1 - 3, px + 3, wall + 1, z1, Mat.Beam);
+  }
+  fill(g, x1 - 3, 1, z0, x1, wall + 1, z0 + 3, Mat.Beam);
+  fill(g, x1 - 3, 1, z1 - 3, x1, wall + 1, z1, Mat.Beam);
+  fill(g, x0, wall - 2, z0, x1, wall + 1, z0 + 3, Mat.Beam);
+  fill(g, x0, wall - 2, z1 - 3, x1, wall + 1, z1, Mat.Beam);
+  fill(g, x0, wall - 2, z0, x0 + 3, wall + 1, z1, Mat.Beam);
+  fill(g, x1 - 3, wall - 2, z0, x1, wall + 1, z1, Mat.Beam);
+  // Board siding, one cell thick, on the outside of the frame. Gables rise to the ridge.
+  const mid = (z0 + z1) / 2;
+  for (let y = 1; y <= ridge; y++)
+    for (let z = z0; z < z1; z++)
+      for (let x = x0; x < x1; x++) {
+        const edgeX = x === x0 || x === x1 - 1;
+        const edgeZ = z === z0 || z === z1 - 1;
+        if (y <= wall && (edgeX || edgeZ) && !g.get(x, y, z)) g.set(x, y, z, Mat.BarnRed, T);
+        if (y > wall && edgeX) {
+          const top = wall + ((ridge - wall) * (1 - Math.abs(z + 0.5 - mid) / (d / 2)));
+          if (y <= top) g.set(x, y, z, Mat.BarnRed, T);
+        }
+      }
+  // Doors: 3.6 m wide, 3.4 m high at both gable ends; a hay loft hatch above one.
+  opening(g, x0, 1, mid - 18, x0 + 3, 35, mid + 18);
+  opening(g, x1 - 3, 1, mid - 18, x1, 35, mid + 18);
+  opening(g, x1 - 1, 48, mid - 7, x1, 60, mid + 7);
+  fill(g, x0, 35, mid - 20, x0 + 3, 38, mid + 20, Mat.Beam);
+  fill(g, x1 - 3, 35, mid - 20, x1, 38, mid + 20, Mat.Beam);
+  // Small windows along the long walls.
+  for (let x = x0 + 12; x < x1 - 12; x += 30) {
+    opening(g, x + 4, 22, z0, x + 12, 30, z0 + 1, true);
+    opening(g, x + 4, 22, z1 - 1, x + 12, 30, z1, true);
+  }
+  // Rafters every 1.5 m and a sheet roof with a small overhang.
+  for (let x = x0; x < x1; x += 15)
+    for (let z = z0 - 2; z < z1 + 2; z++) {
+      const top = wall + Math.round((ridge - wall) * (1 - Math.abs(z + 0.5 - mid) / (d / 2 + 2)));
+      fill(g, x, top - 2, z, x + 2, top, z + 1, Mat.Timber);
+    }
+  for (let z = z0 - 3; z < z1 + 3; z++) {
+    const top = wall + Math.round((ridge - wall) * (1 - Math.abs(z + 0.5 - mid) / (d / 2 + 2)));
+    fill(g, x0 - 2, top, z, x1 + 2, top + 1, z + 1, Mat.Sheet);
+  }
+  // A loft floor over the back third, and hay bales on it and on the ground.
+  fill(g, x1 - 40, wall - 2, z0 + 3, x1 - 3, wall, z1 - 3, Mat.Wood);
+  for (let k = 0; k < 6; k++) {
+    const bx = x1 - 38 + (k % 3) * 11;
+    const bz = z0 + 8 + Math.floor(k / 3) * 40;
+    fill(g, bx, wall, bz, bx + 10, wall + 6, bz + 14, Mat.Hay);
+    fill(g, x0 + 6 + (k % 3) * 11, 1, z0 + 6 + Math.floor(k / 3) * 60, x0 + 16 + (k % 3) * 11, 7, z0 + 20 + Math.floor(k / 3) * 60, Mat.Hay);
+  }
+  assignParts(g, x0, z0, x1, z1, wall + 1, [wall - 2]);
+}
+
+// ---------------------------------------------------------------- radio mast
+
+export const MAST = { base: 30, top: 10, h: 250 };
+
+/**
+ * Steel lattice radio mast: four 2×2 steel legs tapering from 3 m apart at the base to 1 m
+ * at the top, braced with horizontals and diagonals every 2.5 m, on a concrete footing,
+ * with a small equipment cabin of sheet metal beside it.
+ */
+/** A line of voxels where each one shares a face with the next. */
+function line6(g: VoxelGrid, a: [number, number, number], b: [number, number, number], m: number): void {
+  const p = [...a];
+  g.set(p[0], p[1], p[2], m, T);
+  const n = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]), Math.abs(b[2] - a[2])) * 2 + 1;
+  for (let k = 1; k <= n; k++) {
+    const t = k / n;
+    for (let ax = 0; ax < 3; ax++) {
+      const want = Math.round(a[ax] + (b[ax] - a[ax]) * t);
+      while (p[ax] !== want) {
+        p[ax] += Math.sign(want - p[ax]);
+        g.set(p[0], p[1], p[2], m, T);
+      }
+    }
+  }
+}
+
+export function buildMast(g: VoxelGrid, m: number): void {
+  const { base, top, h } = MAST;
+  const cx = m + base / 2 + 2,
+    cz = m + base / 2 + 2;
+  fill(g, cx - base / 2 - 3, 0, cz - base / 2 - 3, cx + base / 2 + 3, 1, cz + base / 2 + 3, Mat.Concrete, Tag.Slab);
+  fill(g, cx - base / 2 - 2, 1, cz - base / 2 - 2, cx + base / 2 + 2, 5, cz + base / 2 + 2, Mat.Concrete);
+  const half = (y: number) => (base / 2) * (1 - y / h) + (top / 2) * (y / h);
+  const legs = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ];
+  const set2 = (x: number, y: number, z: number) => fill(g, x, y, z, x + 2, y + 1, z + 2, Mat.Steel);
+  for (let y = 5; y < h; y++) {
+    const r = half(y);
+    for (const [sx, sz] of legs) set2(Math.round(cx + sx * r - 1), y, Math.round(cz + sz * r - 1));
+  }
+  // Bracing: a ring of horizontals every 25 cells, and an X on each face between rings.
+  // Members run leg to leg as face-connected voxel lines, so they hold the legs together
+  // (a diagonal of corner-touching voxels would be loose bits floating in the air).
+  const legAt = (sx: number, sz: number, y: number): [number, number, number] => {
+    const r = half(y);
+    return [Math.round(cx + sx * r - 1) + (sx > 0 ? 0 : 1), y, Math.round(cz + sz * r - 1) + (sz > 0 ? 0 : 1)];
+  };
+  for (let y0 = 10; y0 + 25 <= h; y0 += 25) {
+    const y1 = y0 + 25;
+    for (let f = 0; f < 4; f++) {
+      const [ax, az] = legs[f];
+      const [bx, bz] = legs[(f + 1) % 4];
+      line6(g, legAt(ax, az, y0), legAt(bx, bz, y0), Mat.Steel);
+      line6(g, legAt(ax, az, y0), legAt(bx, bz, y1), Mat.Steel);
+      line6(g, legAt(ax, az, y1), legAt(bx, bz, y0), Mat.Steel);
+    }
+  }
+  // Antenna panels near the top.
+  for (const [sx, sz] of legs) {
+    const r = half(h - 20);
+    fill(g, Math.round(cx + sx * (r + 1)) - 1, h - 26, Math.round(cz + sz * (r + 1)) - 1, Math.round(cx + sx * (r + 1)) + 1, h - 12, Math.round(cz + sz * (r + 1)) + 1, Mat.Sheet);
+  }
+  // Equipment cabin.
+  const ex = cx + base / 2 + 4;
+  fill(g, ex - 1, 0, cz - 9, ex + 15, 1, cz + 9, Mat.Concrete, Tag.Slab);
+  fill(g, ex, 1, cz - 8, ex + 14, 22, cz + 8, Mat.Sheet);
+  fill(g, ex + 1, 1, cz - 7, ex + 13, 21, cz + 7, Mat.Air, 0);
+  opening(g, ex, 1, cz - 3, ex + 1, 18, cz + 3);
 }

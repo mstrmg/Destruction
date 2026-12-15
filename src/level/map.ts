@@ -5,13 +5,17 @@ import { WORLD_ORIGIN, WORLD_X, WORLD_Y, WORLD_Z } from '../sim/world';
 import { buildLot } from './lot';
 import {
   APARTMENT,
+  BARN,
   FARMHOUSE,
+  MAST,
   GARAGE,
   SILO,
   STACK,
   WAREHOUSE,
   buildApartment,
+  buildBarn,
   buildCar,
+  buildMast,
   buildFarmhouse,
   buildFence,
   buildGarage,
@@ -119,6 +123,20 @@ export const SITES: SiteSpec[] = [
     origin: at(8, 24),
     build: (g) => buildApartment(g, M),
     view: view(14, 12.5, 14, 28),
+  },
+  {
+    name: 'Barn',
+    size: { x: BARN.w + 2 * M + 4, y: BARN.ridge + 6, z: BARN.d + 2 * M + 4 },
+    origin: at(30, 25),
+    build: (g) => buildBarn(g, M + 2),
+    view: view(36.5, 13, 36.5, 30),
+  },
+  {
+    name: 'Radio mast',
+    size: { x: MAST.base + 2 * M + 40, y: MAST.h + 4, z: MAST.base + 2 * M + 4 },
+    origin: at(45.5, 0.5),
+    build: (g) => buildMast(g, M),
+    view: view(53, 13.5, 48, 3),
   },
   {
     name: 'Street car',

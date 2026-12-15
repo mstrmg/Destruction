@@ -358,3 +358,7 @@ body.career .sandbox-only { display: none !important; }
   animation: danger 0.5s ease-in-out infinite alternate;
 }
 @keyframes danger { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.08); } }
+.twist { font-style: normal; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; margin-left: auto; white-space: nowrap; }
+.twist.t-rush { background: rgba(255, 90, 79, 0.18); color: #ff8a80; }
+.twist.t-careful { background: rgba(127, 180, 255, 0.18); color: #a9cbff; }
+.twist.t-scrap { background: rgba(94, 224, 138, 0.16); color: var(--good); }

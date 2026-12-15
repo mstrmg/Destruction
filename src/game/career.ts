@@ -36,6 +36,38 @@ export interface JobDef {
   small: boolean;
   /** What the client suggests bringing (just advice). */
   suggest: string;
+  /** This time's contract twist (set by `contractFor`). */
+  twist?: Twist;
+}
+
+// ------------------------------------------------------------ contract twists
+
+export type Twist = 'none' | 'rush' | 'careful' | 'scrap';
+export const TWISTS: Record<Twist, { tag: string; note: string }> = {
+  none: { tag: '', note: '' },
+  rush: { tag: 'Rush job', note: '35% less time, pays 30% more' },
+  careful: { tag: 'Fussy client', note: 'Damage billed double, pays 25% more' },
+  scrap: { tag: 'Scrap deal', note: 'Scrap metal pays double' },
+};
+
+/** Scrap value per voxel of metal brought down (a 10 cm steel cube is about 8 kg). */
+export const SCRAP_PRICE: Partial<Record<number, number>> = { 7: 0.4, 17: 0.1, 10: 0.4 };
+
+/**
+ * The job as it's offered right now: the board reshuffles twists after every job you do.
+ * Your very first job is always a plain one.
+ */
+export function contractFor(job: JobDef, s: Save): JobDef {
+  let twist: Twist = 'none';
+  if (s.jobsDone > 0) {
+    let h = s.jobsDone * 2654435761;
+    for (const ch of job.id) h = Math.imul(h ^ ch.charCodeAt(0), 2246822519);
+    const r = ((h >>> 0) % 100) / 100;
+    twist = r < 0.5 ? 'none' : r < 0.67 ? 'rush' : r < 0.84 ? 'careful' : 'scrap';
+  }
+  const fee = Math.round((job.fee * (twist === 'rush' ? 1.3 : twist === 'careful' ? 1.25 : 1)) / 50) * 50;
+  const timeLimit = twist === 'rush' ? Math.round((job.timeLimit * 0.65) / 30) * 30 : job.timeLimit;
+  return { ...job, fee, timeLimit, twist };
 }
 
 export const JOBS: JobDef[] = [
@@ -65,6 +97,19 @@ export const JOBS: JobDef[] = [
     suggest: 'Jackhammer for the brick, pry bar for the roof',
   },
   {
+    id: 'barn',
+    site: 'Barn',
+    title: 'Timber barn',
+    location: 'Hollow Farm, east paddock',
+    brief: 'An old post-and-beam barn with board siding, a sheet roof and a hay loft. All of it goes.',
+    fee: 6500,
+    timeLimit: 540,
+    hazards: 'Not much nearby: a good place to learn to drop a frame',
+    unlock: { job: 'garage', grade: 'C' },
+    small: false,
+    suggest: 'Pry bar for the boards, cut-off saw through the posts',
+  },
+  {
     id: 'farmhouse',
     site: 'Farmhouse',
     title: 'Two-storey farmhouse',
@@ -89,6 +134,19 @@ export const JOBS: JobDef[] = [
     unlock: { job: 'farmhouse', grade: 'C' },
     small: false,
     suggest: 'Cutting torch on the steel rings, or charges at the base',
+  },
+  {
+    id: 'mast',
+    site: 'Radio mast',
+    title: 'Steel radio mast',
+    location: 'Old works yard, east end',
+    brief: 'A 25 m steel lattice mast and its equipment cabin. Cut it so it falls into the empty yard.',
+    fee: 22000,
+    timeLimit: 600,
+    hazards: 'The smokestack and the garage to the west, the road to the north',
+    unlock: { job: 'silo', grade: 'C' },
+    small: false,
+    suggest: 'Cutting torch on the legs, one side first so it tips away',
   },
   {
     id: 'warehouse',
@@ -277,6 +335,7 @@ export interface JobResult {
   elapsed: number;
   supplies: { label: string; cost: number }[];
   suppliesTotal: number;
+  extras: { label: string; amount: number }[];
   wear: { name: string; from: number; to: number }[];
   damage: DamageLine[];
   damageTotal: number;
@@ -293,7 +352,15 @@ export const carePointCost = (fee: number): number => Math.max(20, Math.round(fe
 export function gradeJob(
   job: JobDef,
   save: Save,
-  r: { demolished: number; elapsed: number; supplies: { label: string; cost: number }[]; damage: DamageLine[]; use: Partial<Record<ToolId, number>> },
+  r: {
+    demolished: number;
+    elapsed: number;
+    supplies: { label: string; cost: number }[];
+    damage: DamageLine[];
+    use: Partial<Record<ToolId, number>>;
+    /** Extra income, e.g. scrap sold. */
+    extras?: { label: string; amount: number }[];
+  },
 ): JobResult {
   const demolishPoints = Math.round(Math.min(50, (50 * r.demolished) / 0.95));
   const damageTotal = r.damage.reduce((n, d) => n + d.cost, 0);
@@ -306,7 +373,8 @@ export function gradeJob(
   const suppliesTotal = r.supplies.reduce((n, d) => n + d.cost, 0);
   // Abandoned or barely started jobs don't pay the fee.
   const fee = r.demolished >= 0.5 ? job.fee : 0;
-  const profit = fee - suppliesTotal - damageTotal;
+  const extras = r.extras ?? [];
+  const profit = fee + extras.reduce((n, e) => n + e.amount, 0) - suppliesTotal - damageTotal;
   const before = JOBS.filter((j) => jobStatus(j, save).ok).map((j) => j.id);
   const prev = save.best[job.id];
   const newBest = !prev || total > prev.score;
@@ -336,6 +404,7 @@ export function gradeJob(
     elapsed: r.elapsed,
     supplies: r.supplies,
     suppliesTotal,
+    extras,
     wear,
     damage: r.damage,
     damageTotal,

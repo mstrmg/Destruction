@@ -37,7 +37,7 @@ function scaleTable(rest: number, s: Scale): Float32Array {
   return t;
 }
 
-const WOODS = [Mat.Wood, Mat.Timber, Mat.Door, Mat.WhiteWood, Mat.Beam];
+const WOODS = [Mat.Wood, Mat.Timber, Mat.Door, Mat.WhiteWood, Mat.Beam, Mat.BarnRed, Mat.Hay];
 const MASONRY = [Mat.Brick, Mat.Concrete, Mat.Plaster, Mat.Asphalt];
 const METALS = [Mat.Steel, Mat.Sheet, Mat.Paint, Mat.PaintBlue, Mat.Chrome];
 const each = (ids: number[], v: number): Scale => Object.fromEntries(ids.map((i) => [i, v]));

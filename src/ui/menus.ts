@@ -7,7 +7,9 @@ import {
   toolPower,
   upgradeCost,
   JOBS,
+  TWISTS,
   carePointCost,
+  contractFor,
   equip,
   jobStatus,
   type JobDef,
@@ -58,15 +60,17 @@ export class Menus {
     $('debt-note').classList.toggle('hidden', save.cash >= 0);
     const list = $('job-list');
     list.innerHTML = '';
-    for (const job of JOBS) {
+    for (const base of JOBS) {
+      const job = contractFor(base, save);
       const st = jobStatus(job, save);
+      const tw = TWISTS[job.twist ?? 'none'];
       const best = save.best[job.id];
       const el = document.createElement('div');
       el.className = 'job' + (st.ok ? '' : ' locked');
       el.innerHTML = `
         <div class="t">${esc(job.title)}</div>
         <div class="m">${esc(job.location)}</div>
-        <div class="fee"><b>${money(job.fee)}</b><span>${clock(job.timeLimit)}</span></div>
+        <div class="fee"><b>${money(job.fee)}</b><span>${clock(job.timeLimit)}</span>${st.ok && tw.tag ? `<em class="twist t-${job.twist}" title="${esc(tw.note)}">${esc(tw.tag)}</em>` : ''}</div>
         <div class="m why">${st.ok ? 'Hazards: ' + esc(job.hazards) : '&#128274; ' + esc(st.why)}</div>
         ${best ? `<div class="badge g-${best.letter}">${best.letter}</div>` : ''}`;
       const b = document.createElement('button');
@@ -123,7 +127,9 @@ export class Menus {
     $('brief-title').textContent = job.title;
     $('brief-text').textContent = job.brief;
     const care = carePointCost(job.fee);
+    const tw = TWISTS[job.twist ?? 'none'];
     $('brief-terms').innerHTML = [
+      ...(tw.tag ? [row(`<span class="twist t-${job.twist}">${esc(tw.tag)}</span>`, esc(tw.note))] : []),
       row('Fee (paid once at least half of it is down)', money(job.fee)),
       row('Time limit', clock(job.timeLimit)),
       row('Hazards', esc(job.hazards)),
@@ -174,6 +180,7 @@ export class Menus {
     ].join('');
     const fee = r.demolished >= 0.5 ? r.job.fee : 0;
     const lines = [row(fee ? 'Contract fee' : 'Contract fee (less than half demolished: not paid)', money(fee), 'pos')];
+    for (const e of r.extras) lines.push(row(esc(e.label), money(e.amount), 'pos'));
     for (const s of r.supplies) lines.push(row(esc(s.label), money(-s.cost), 'neg'));
     for (const d of r.damage) lines.push(row(`${esc(d.label)} (${d.voxels.toLocaleString('en-US')} voxels)`, money(-d.cost), 'neg'));
     if (!r.damage.length) lines.push(row('Damage', '$0'));
