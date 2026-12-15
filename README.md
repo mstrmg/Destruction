@@ -24,6 +24,9 @@ There are two ways to play from the title screen:
 - Tools, all handheld: sledgehammer, pry bar, cut-off saw, jackhammer, cutting torch and
   explosive charges. Each is strong on some materials and weak on others. (The excavators
   and crane were removed; a career save that owned one gets its price back.)
+- Under the crosshair: what you're aiming at, a warning if it's protected (car, fence, a neighbour's
+  building), and whether the tool in hand is good, slow or wrong for it. A "Look out above!"
+  warning and a creak go off when something heavy is coming down near you.
 - Settings (title screen or pause): graphics Auto/High/Low, look speed, volume. The first
   job shows a few tips; they can be turned back on in Settings.
 

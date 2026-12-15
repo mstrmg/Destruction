@@ -15,7 +15,7 @@ import { withMatScale } from '../sim/destruction';
 import { HP_PER_HIT, Mat, matColor, matDef } from '../voxel/materials';
 import { VOXEL } from '../voxel/grid';
 import type { Sparks } from '../fx/particles';
-import type { Tool, ToolContext } from './context';
+import type { Rating, Tool, ToolContext } from './context';
 import { voxelMaterialAt } from './hammerTool';
 
 /**
@@ -24,6 +24,11 @@ import { voxelMaterialAt } from './hammerTool';
  */
 
 type Scale = Partial<Record<number, number>>;
+
+/** Turn a material multiplier into the aim readout's word. */
+export function rateScale(k: number): Rating {
+  return k >= 1.4 ? 'good' : k >= 0.6 ? 'ok' : 'poor';
+}
 
 /** Build a per-material multiplier table; anything not listed gets `rest`. */
 function scaleTable(rest: number, s: Scale): Float32Array {
@@ -230,6 +235,10 @@ export class PryBarTool implements Tool {
     this.sprite.show(false);
   }
 
+  rating(mat: number): Rating {
+    return rateScale(PRY_SCALE[mat]);
+  }
+
   press(): void {
     this.held = true;
     if (this.phase === 'idle') this.start();
@@ -352,6 +361,10 @@ export class PowerTool implements Tool {
 
   press(): void {
     this.running = true;
+  }
+
+  rating(mat: number): Rating {
+    return rateScale(this.spec.scale[mat]);
   }
 
   release(): void {

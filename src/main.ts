@@ -20,7 +20,7 @@ import { Tag, matColor, matDef } from './voxel/materials';
 import { Hud } from './ui/hud';
 import type { Cause } from './sim/destruction';
 import type { Tool, ToolContext } from './tools/context';
-import { HammerTool } from './tools/hammerTool';
+import { HammerTool, voxelMaterialAt } from './tools/hammerTool';
 import { ChargesTool } from './tools/charges';
 import { JACKHAMMER, PowerTool, PryBarTool, SAW, TORCH } from './tools/handTools';
 const params = new URLSearchParams(location.search);
@@ -664,6 +664,7 @@ class Game {
         };
       },
     };
+    this.toolCtx = ctx;
     this.tools = [
       new HammerTool(ctx),
       new PryBarTool(ctx),
@@ -765,6 +766,94 @@ class Game {
   }
 
   private shadowAt = new Vector3();
+  private toolCtx!: ToolContext;
+  private aimTimer = 0;
+  private aimKey = '';
+
+  private dangerUntil = 0;
+  private dangerCheck = 0;
+
+  /**
+   * A heavy piece is coming down near you: flash a warning and creak, so you get a moment
+   * to step back. Checked ten times a second.
+   */
+  private checkDanger(dt: number): void {
+    this.dangerCheck -= dt;
+    const el = document.getElementById('danger')!;
+    if (this.dangerCheck > 0) {
+      if (now() > this.dangerUntil) el.classList.add('hidden');
+      return;
+    }
+    this.dangerCheck = 0.1;
+    const p = this.player.position();
+    let near = false;
+    for (const site of this.sites) {
+      for (const piece of site.pieces) {
+        if (piece.mass < 150 || !piece.body.isValid()) continue;
+        const c = piece.body.worldCom();
+        const v = piece.body.linvel();
+        const dx = c.x - p.x;
+        const dz = c.z - p.z;
+        const horiz = Math.hypot(dx, dz);
+        if (horiz > 5 || c.y < p.y + 0.5) continue;
+        // Falling, or toppling toward you.
+        const toward = -(dx * v.x + dz * v.z) / Math.max(0.1, horiz);
+        if (v.y < -1 || toward > 1.2) {
+          near = true;
+          break;
+        }
+      }
+      if (near) break;
+    }
+    if (near) {
+      if (now() > this.dangerUntil) this.audio.creak();
+      this.dangerUntil = now() + 1.2;
+      el.classList.remove('hidden');
+    } else if (now() > this.dangerUntil) el.classList.add('hidden');
+  }
+
+  /** The line under the crosshair: what you're aiming at and how well this tool suits it. */
+  private updateAimInfo(dt: number): void {
+    this.aimTimer -= dt;
+    if (this.aimTimer > 0) return;
+    this.aimTimer = 0.1;
+    let text = '';
+    let rate = '';
+    let prot = false;
+    const hit = this.mode === 'playing' ? this.toolCtx.aim(4) : null;
+    const owner = hit ? this.physics.ownerOf(hit.collider) : null;
+    if (hit && owner && (owner.kind === 'world' || owner.kind === 'piece')) {
+      const inside = hit.point.clone().addScaledVector(hit.dir, 0.04);
+      const mat = voxelMaterialAt(owner, inside);
+      if (mat) {
+        text = matDef(mat).name;
+        let tag = 0;
+        if (owner.kind === 'world') {
+          const [x, y, z] = owner.world.cellAt(inside);
+          const g = owner.world.grid;
+          if (g.inBounds(x, y, z)) tag = g.tag[g.idx(x, y, z)];
+        }
+        if (tag === Tag.Car) text = 'Car · protected';
+        else if (tag === Tag.Fence) text = 'Fence · protected';
+        else if (tag === Tag.Target && this.activeJob && owner.kind === 'world' && owner.world.destruction !== this.activeJob.site)
+          text = "Neighbour's building · don't touch";
+        prot = text.includes('protected') || text.includes("don't");
+        const r = prot ? null : this.tool.rating?.(mat);
+        if (r) rate = r;
+      }
+    }
+    const key = `${text}|${rate}`;
+    if (key === this.aimKey) return;
+    this.aimKey = key;
+    const el = document.getElementById('aiminfo')!;
+    el.classList.toggle('hidden', !text);
+    const m = document.getElementById('aim-mat')!;
+    m.textContent = text;
+    m.classList.toggle('prot', prot);
+    const rEl = document.getElementById('aim-rate')!;
+    rEl.className = rate;
+    rEl.textContent = rate === 'good' ? 'Good tool' : rate === 'ok' ? 'Slow' : rate === 'poor' ? 'Wrong tool' : '';
+  }
 
   frame = (): void => {
     const now = performance.now();
@@ -823,6 +912,8 @@ class Game {
       this.sparks.update(dt);
       this.markers.update(dt);
       this.updateCoach(dt);
+      this.updateAimInfo(dt);
+      if (active) this.checkDanger(dt);
       this.audio.ambience(dt);
     }
     // HUD
