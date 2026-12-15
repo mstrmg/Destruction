@@ -1,3 +1,4 @@
+import { loading } from './ui/loading';
 import { Vector3 } from 'three';
 import { Stage } from './render/stage';
 import { createGlassMaterial, createVoxelMaterial } from './render/voxelMaterial';
@@ -107,7 +108,12 @@ class Game {
 
   async init(): Promise<void> {
     const t0 = performance.now();
+    loading.start();
+    loading.set(0.02, 'Starting the physics');
+    await loading.paint();
     this.physics = await Physics.create();
+    loading.set(0.08, 'Laying out the street');
+    await loading.paint();
     if (params.has('timing')) console.log(`[timing] physics ${(performance.now() - t0).toFixed(0)} ms`);
     const opaque = createVoxelMaterial();
     const glass = createGlassMaterial();
@@ -147,7 +153,14 @@ class Game {
       },
       onCreak: () => this.audio.creak(),
     };
+    // Progress through the sites goes by their size, which is roughly what they cost to build.
+    const vol = (s: (typeof SITES)[number]) => s.size.x * s.size.y * s.size.z;
+    const total = SITES.reduce((n, s) => n + vol(s), 0);
+    let built = 0;
     for (const spec of SITES) {
+      loading.set(0.12 + 0.74 * (built / total), siteStep(spec.name));
+      await loading.paint();
+      built += vol(spec);
       const world = new StaticWorld(this.physics, opaque, glass, spec.size, spec.origin, spec.name);
       const tb = performance.now();
       spec.build(world.grid);
@@ -179,6 +192,8 @@ class Game {
     this.totalTargets = this.sites.reduce((n, d) => n + d.targetTotal, 0);
     this.setupTools();
 
+    loading.set(0.88, 'Unpacking the tools');
+    await loading.paint();
     this.bindInput();
     if (this.touch) this.setupTouch();
     if (params.has('timing')) console.log(`[timing] init total ${(performance.now() - t0).toFixed(0)} ms`);
@@ -197,6 +212,18 @@ class Game {
     // Settle physics once so the first frame isn't a hitch.
     this.physics.world.step(this.physics.events);
     this.player.update(0, false);
+    // Compile the shaders now, behind the loading screen, instead of freezing the first frame.
+    loading.set(0.92, 'Lighting the scene');
+    await loading.paint();
+    try {
+      await this.stage.renderer.compileAsync(scene, this.stage.camera);
+    } catch {
+      // Older drivers: the first frame compiles instead.
+    }
+    this.stage.render();
+    loading.set(1, 'Ready');
+    await loading.paint();
+    loading.done();
     if (params.has('test')) this.startSandbox(false);
   }
 
@@ -1074,8 +1101,17 @@ class Game {
   }
 }
 
+/** What the loading screen says while a site is being built. */
+function siteStep(name: string): string {
+  const n = name.toLowerCase();
+  if (n.includes('car')) return 'Parking the cars';
+  if (n.includes('fence')) return 'Putting up fences';
+  return `Building the ${n.replace(' lot', '')}`;
+}
+
 function failed(err: unknown): void {
   console.error(err);
+  loading.fail('Could not start: this browser blocked 3D graphics or WebAssembly. Try Chrome, or turn on hardware acceleration.');
   const b = document.getElementById('start-btn') as HTMLButtonElement;
   b.textContent = 'Could not start: this browser blocked 3D graphics or WebAssembly';
 }

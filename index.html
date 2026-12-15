@@ -10,6 +10,32 @@
     <link rel="stylesheet" href="./src/ui/style.css" />
   </head>
   <body>
+    <div id="loading" role="status" aria-live="polite">
+      <div class="ld-inner">
+        <div class="ld-scene" aria-hidden="true"><div class="ld-house" id="ld-house"></div><div class="ld-ground"></div></div>
+        <div class="logo ld-logo"><span>Wrecking</span><span>Day</span></div>
+        <div class="ld-bar"><div id="ld-fill"></div></div>
+        <div class="ld-row"><span id="ld-step">Downloading the game</span><span id="ld-pct"></span></div>
+        <p class="ld-tip" id="ld-tip">Cut the supports and let gravity do the work.</p>
+      </div>
+    </div>
+    <script>
+      // Drawn before the game's code arrives: a little block house that keeps losing its corner.
+      (function () {
+        var h = document.getElementById('ld-house'), W = 9, H = 7, out = '';
+        for (var y = 0; y < H; y++)
+          for (var x = 0; x < W; x++) {
+            var roof = y >= 5, inset = roof ? (y - 4) : 0;
+            if (x < inset || x >= W - inset) continue;
+            var door = x === 4 && y < 2, win = (x === 1 || x === 7) && y === 3;
+            var c = roof ? 'r' : door ? 'd' : win ? 'w' : 'k';
+            var fall = x + y >= 10; // a clean diagonal break, so nothing is left hanging
+            var k = fall ? (W - x) + (H - y) : 0;
+            out += '<i class="' + c + (fall ? ' f' : '') + '" style="--x:' + x + ';--y:' + y + ';--k:' + k + ';--s:' + ((x * 7 + y * 3) % 5) + '"></i>';
+          }
+        h.innerHTML = out;
+      })();
+    </script>
     <div id="app"></div>
 
     <div id="hud" class="hidden">

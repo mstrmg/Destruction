@@ -362,3 +362,57 @@ body.career .sandbox-only { display: none !important; }
 .twist.t-rush { background: rgba(255, 90, 79, 0.18); color: #ff8a80; }
 .twist.t-careful { background: rgba(127, 180, 255, 0.18); color: #a9cbff; }
 .twist.t-scrap { background: rgba(94, 224, 138, 0.16); color: var(--good); }
+
+/* ------------------------------------------------------------- loading screen */
+#loading {
+  position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at 50% 35%, #2a2620 0%, #15130f 55%, #0b0a09 100%);
+  transition: opacity 0.6s ease, visibility 0s linear 0.6s;
+}
+#loading.done { opacity: 0; visibility: hidden; pointer-events: none; }
+.ld-inner { width: min(440px, 86vw); display: flex; flex-direction: column; align-items: center; text-align: center; }
+.ld-logo { align-items: center; margin: 22px 0 26px; }
+.ld-logo span:first-child, .ld-logo span:last-child { font-size: 56px; }
+.ld-scene { position: relative; width: 180px; height: 150px; }
+.ld-ground { position: absolute; left: -30px; right: -30px; bottom: 0; height: 3px; border-radius: 2px; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent); }
+.ld-house { position: absolute; left: 0; bottom: 3px; width: 180px; height: 140px; }
+.ld-house i {
+  --b: 20px;
+  position: absolute; left: calc(var(--x) * var(--b)); bottom: calc(var(--y) * var(--b)); width: var(--b); height: var(--b);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.16), rgba(0, 0, 0, 0.18)), var(--c);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  filter: brightness(calc(0.92 + var(--s) * 0.04));
+}
+.ld-house i.k { --c: #a4473a; }
+.ld-house i.r { --c: #4c5a6a; }
+.ld-house i.d { --c: #5f8f88; }
+.ld-house i.w { --c: #9fc4d6; }
+.ld-house i.f { animation: ld-fall 3.2s cubic-bezier(0.5, 0, 0.9, 0.6) infinite; animation-delay: calc(var(--k) * 0.06s); }
+@keyframes ld-fall {
+  0%, 28% { transform: none; opacity: 1; }
+  58% { transform: translate(calc(18px + var(--s) * 9px), calc(var(--y) * 20px + 6px)) rotate(calc(40deg + var(--s) * 35deg)); opacity: 1; }
+  74% { transform: translate(calc(22px + var(--s) * 11px), calc(var(--y) * 20px + 6px)) rotate(calc(60deg + var(--s) * 35deg)); opacity: 0; }
+  75%, 86% { transform: translateY(-40px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+.ld-bar { width: 100%; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; position: relative; }
+#ld-fill { height: 100%; width: 0%; border-radius: 3px; background: var(--accent); transition: width 0.35s ease; }
+/* Before the code starts there is no real progress to show: a sweeping stripe instead. */
+#loading:not(.measuring) #ld-fill { width: 30%; animation: ld-sweep 1.4s ease-in-out infinite; }
+@keyframes ld-sweep { 0% { transform: translateX(-110%); } 100% { transform: translateX(340%); } }
+.ld-row { width: 100%; display: flex; justify-content: space-between; margin-top: 10px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#ld-step::after { content: '…'; }
+#loading.failed #ld-step::after { content: ''; }
+#loading.failed #ld-step { color: var(--bad); text-align: left; }
+#loading.failed #ld-fill { background: var(--bad); }
+.ld-tip { margin: 26px 0 0; min-height: 2.6em; font-size: 14px; line-height: 1.4; color: var(--ink); opacity: 0.85; transition: opacity 0.4s ease; }
+.ld-tip.out { opacity: 0; }
+@media (max-height: 480px) {
+  .ld-scene { transform: scale(0.7); margin: -22px 0 -18px; }
+  .ld-logo { margin: 10px 0 14px; }
+  .ld-logo span:first-child, .ld-logo span:last-child { font-size: 38px; }
+  .ld-tip { margin-top: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ld-house i.f, #loading:not(.measuring) #ld-fill { animation: none; }
+}
