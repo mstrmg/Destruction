@@ -15,6 +15,7 @@ import {
   RepeatWrapping,
   Scene,
   SRGBColorSpace,
+  Vector3,
   WebGLRenderer,
   type BufferGeometry,
   type Material,
@@ -40,6 +41,8 @@ interface Frame {
   img: HTMLCanvasElement;
   x: number; // crop offset in design pixels
   y: number;
+  /** Screen spots of the rig's 'tip' and 'tipEnd' markers, in design pixels, if it has them. */
+  tip?: [number, number, number, number];
 }
 
 type V3 = [number, number, number];
@@ -89,6 +92,8 @@ export class HammerSprite {
   private jy = 0;
   private lastKey = '';
   private prevFrame = -1;
+  private curFrame = 0;
+  private curExtra = 0;
   private scale = 1;
   /** The key poses, exposed for tuning from the console: edit, then call rebuild(). */
   readonly poses: PoseSet;
@@ -134,6 +139,20 @@ export class HammerSprite {
     this.jy = y;
   }
 
+  /**
+   * Where the tool's tip is on screen now, in canvas pixels: [x, y] of the tip and of a
+   * point further along its axis. Null if the tool has no tip markers.
+   */
+  tipOnScreen(): [number, number, number, number] | null {
+    const fr = this.frames[this.curFrame];
+    if (!fr?.tip) return null;
+    const s = this.scale;
+    const ox = (this.canvas.width - DESIGN_W * s) / 2 + (this.bobX + this.jx) * s;
+    const oy = (this.bobY + this.jy + this.curExtra) * s;
+    const t = fr.tip;
+    return [ox + t[0] * s, oy + t[1] * s, ox + t[2] * s, oy + t[3] * s];
+  }
+
   show(on: boolean): void {
     this.canvas.style.display = on ? '' : 'none';
   }
@@ -144,6 +163,8 @@ export class HammerSprite {
     const f = Math.max(0, Math.min(FRAMES - 1, Math.round(((Math.min(1, a) + 1) / 2) * (FRAMES - 1))));
     // Recovery overshoots past the last strike frame; show that as a downward nudge.
     const extra = a > 1 ? (a - 1) * 160 : 0;
+    this.curFrame = f;
+    this.curExtra = extra;
     const key = `${f}|${extra.toFixed(0)}|${(this.bobX + this.jx).toFixed(0)}|${(this.bobY + this.jy).toFixed(0)}|${this.canvas.width}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
@@ -216,7 +237,16 @@ function renderFrames(look: ToolLook): Frame[] {
     octx.clearRect(0, 0, w, h);
     octx.drawImage(renderer.domElement, 0, 0);
     flatten(octx, w, h, res);
-    frames.push(crop(octx, w, h, res));
+    const fr = crop(octx, w, h, res);
+    const tip = rig.getObjectByName('tip');
+    const end = rig.getObjectByName('tipEnd');
+    if (tip && end) {
+      const a = tip.getWorldPosition(new Vector3()).project(camera);
+      const b = end.getWorldPosition(new Vector3()).project(camera);
+      const px = (v: Vector3): [number, number] => [((v.x + 1) / 2) * DESIGN_W, ((1 - v.y) / 2) * DESIGN_H];
+      fr.tip = [...px(a), ...px(b)];
+    }
+    frames.push(fr);
   }
   pmrem.dispose();
   env.dispose();

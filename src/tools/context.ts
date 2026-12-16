@@ -27,8 +27,6 @@ export interface ToolContext {
   aim(reach: number, exclude?: RAPIER.Collider): { point: Vector3; normal: Vector3; collider: RAPIER.Collider; dir: Vector3 } | null;
 }
 
-export type Rating = 'good' | 'ok' | 'poor';
-
 export interface Tool {
   readonly id: string;
   /** Shown on the tool bar. */
@@ -52,8 +50,6 @@ export interface Tool {
   secondary?(): void;
   /** Charge ring on the crosshair, 0..1. */
   charge?(): number;
-  /** How well this tool works on a material (for the aim readout); null = not applicable. */
-  rating?(mat: number): Rating | null;
   /** Status line for the HUD (e.g. "Charges 3/12"). */
   status?(): string;
 }

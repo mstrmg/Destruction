@@ -15,7 +15,8 @@ import { withMatScale } from '../sim/destruction';
 import { HP_PER_HIT, Mat, matColor, matDef } from '../voxel/materials';
 import { VOXEL } from '../voxel/grid';
 import type { Sparks } from '../fx/particles';
-import type { Rating, Tool, ToolContext } from './context';
+import { TorchFlame } from '../fx/torchFlame';
+import type { Tool, ToolContext } from './context';
 import { voxelMaterialAt } from './hammerTool';
 
 /**
@@ -24,11 +25,6 @@ import { voxelMaterialAt } from './hammerTool';
  */
 
 type Scale = Partial<Record<number, number>>;
-
-/** Turn a material multiplier into the aim readout's word. */
-export function rateScale(k: number): Rating {
-  return k >= 1.4 ? 'good' : k >= 0.6 ? 'ok' : 'poor';
-}
 
 /** Build a per-material multiplier table; anything not listed gets `rest`. */
 function scaleTable(rest: number, s: Scale): Float32Array {
@@ -143,10 +139,17 @@ function buildTorch(): Group {
   tube.rotation.x = Math.PI / 2;
   const head = put(rig, new CylinderGeometry(0.016, 0.012, 0.06, 10), m.steel, 0, 0.02, -0.53);
   head.rotation.x = Math.PI / 2 + 0.6;
-  const flame = put(rig, new ConeGeometry(0.026, 0.17, 12), m.flame, 0, -0.035, -0.62);
-  flame.rotation.x = -Math.PI / 2 - 0.6;
-  const core = put(rig, new ConeGeometry(0.011, 0.06, 8), m.flameCore, 0, -0.005, -0.575);
-  core.rotation.x = -Math.PI / 2 - 0.6;
+  // The flame itself is drawn live over the picture (fx/torchFlame.ts); these markers say
+  // where the nozzle is and which way it points.
+  const axis = new Vector3(0, -Math.sin(0.6), -Math.cos(0.6));
+  const tip = new Group();
+  tip.name = 'tip';
+  tip.position.set(0, 0.02, -0.53).addScaledVector(axis, 0.034);
+  rig.add(tip);
+  const end = new Group();
+  end.name = 'tipEnd';
+  end.position.copy(tip.position).addScaledVector(axis, 0.3);
+  rig.add(end);
   return rig;
 }
 
@@ -233,10 +236,6 @@ export class PryBarTool implements Tool {
   deselect(): void {
     this.held = false;
     this.sprite.show(false);
-  }
-
-  rating(mat: number): Rating {
-    return rateScale(PRY_SCALE[mat]);
   }
 
   press(): void {
@@ -335,6 +334,9 @@ export class PowerTool implements Tool {
   private load = 0;
   private soundOn = false;
   private time = 0;
+  private flame: TorchFlame | null = null;
+  /** Where the tool last bit into something, for the torch's glow; null when cutting air. */
+  private hitPoint: Vector3 | null = null;
 
   constructor(
     private ctx: ToolContext,
@@ -347,24 +349,23 @@ export class PowerTool implements Tool {
     this.hint = spec.hint;
     this.sprite = new HammerSprite(ctx.overlay, spec.look);
     this.sprite.show(false);
+    if (spec.sound === 'torch') this.flame = new TorchFlame(ctx.overlay, ctx.scene);
   }
 
   select(): void {
     this.sprite.show(true);
+    this.flame?.show(true);
   }
 
   deselect(): void {
     this.running = false;
     this.sprite.show(false);
+    this.flame?.show(false);
     this.sound(false);
   }
 
   press(): void {
     this.running = true;
-  }
-
-  rating(mat: number): Rating {
-    return rateScale(this.spec.scale[mat]);
   }
 
   release(): void {
@@ -422,6 +423,8 @@ export class PowerTool implements Tool {
     this.sprite.setPose(0, strike);
     this.sprite.setBob(this.ctx.player.bob, this.ctx.player.bobAmount * (on ? 0.3 : 1));
     this.sprite.update(dt);
+    if (!on) this.hitPoint = null;
+    this.flame?.update(dt, this.sprite.tipOnScreen(), on, this.hitPoint);
   }
 
   private tick(): void {
@@ -430,8 +433,10 @@ export class PowerTool implements Tool {
     const r = hitAhead(ctx, s.reach, s.depth, s.radius, s.amount * this.power, s.scale, s.sound === 'jack' ? 6 : 2);
     if (!r || !r.solid) {
       this.load *= 0.7;
+      this.hitPoint = null;
       return;
     }
+    this.hitPoint = (this.hitPoint ?? new Vector3()).copy(r.point).addScaledVector(r.dir, -0.05);
     const eff = r.mat ? s.scale[r.mat] : 0.3;
     this.load = Math.min(1, this.load * 0.7 + 0.3 * Math.min(1, eff));
     const out = r.point.clone().addScaledVector(r.dir, -0.04);

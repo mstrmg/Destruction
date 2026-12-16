@@ -88,7 +88,6 @@ class Game {
   /** Panel to return to when the settings panel closes. */
   private settingsFrom = 'start';
   /** First-job tips: which one is up and how long it has shown. */
-  private coach: { step: number; t: number } | null = null;
   private playTime = 0;
   private lastCarToast = 0;
   private lastCloud = 0;
@@ -211,7 +210,7 @@ class Game {
     this.applySettings();
     // Settle physics once so the first frame isn't a hitch.
     this.physics.world.step(this.physics.events);
-    this.player.update(0, false);
+    this.player.updateCamera(0, 1);
     // Compile the shaders now, behind the loading screen, instead of freezing the first frame.
     loading.set(0.92, 'Lighting the scene');
     await loading.paint();
@@ -303,11 +302,6 @@ class Game {
       this.syncSettingsPanel();
     });
     vol.addEventListener('change', () => this.audio.place());
-    on('tips-reset', () => {
-      this.settings.tipsSeen = false;
-      this.applySettings();
-      this.hud.toast('Tips will show on your next job', 'info');
-    });
     on('finish-btn', () => this.finishJob());
     const quick = document.getElementById('finish-quick')!;
     quick.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -428,64 +422,10 @@ class Game {
     saveSettings(s);
   }
 
-  // ------------------------------------------------------------ first-job tips
-
-  private static readonly TIPS: { text: (touch: boolean) => string; until: (g: Game) => boolean }[] = [
-    {
-      text: () => 'The orange label is the building to knock down. Red labels are things you must not damage.',
-      until: (g) => g.coach!.t > 7,
-    },
-    {
-      text: (t) => `Walk up to it. ${t ? 'Hold SWING' : 'Hold the mouse button'} to wind up and let go to hit. Go for the bottom of the walls.`,
-      until: (g) => g.demolishedCache > 0.08 || g.coach!.t > 25,
-    },
-    {
-      text: () => 'Anything left without support falls. Stand clear, and watch where it lands: hitting the car or fence costs you.',
-      until: (g) => g.demolishedCache > 0.3 || g.coach!.t > 20,
-    },
-    {
-      text: () => 'You get paid once half of it is down. Knock down 95% for full marks, then press Finish.',
-      until: (g) => g.demolishedCache > 0.6 || g.coach!.t > 14,
-    },
-  ];
-
-  private updateCoach(dt: number): void {
-    const el = document.getElementById('coach')!;
-    const c = this.coach;
-    document.body.classList.toggle('coaching', !!c && this.mode === 'playing');
-    if (!c || this.mode !== 'playing') {
-      el.classList.add('hidden');
-      return;
-    }
-    c.t += dt;
-    const tip = Game.TIPS[c.step];
-    if (tip.until(this)) {
-      c.step++;
-      c.t = 0;
-      if (c.step >= Game.TIPS.length) {
-        this.coach = null;
-        this.settings.tipsSeen = true;
-        saveSettings(this.settings);
-        el.classList.add('hidden');
-        document.body.classList.remove('coaching');
-        return;
-      }
-    }
-    const text = Game.TIPS[c.step].text(this.touch);
-    if (el.textContent !== text) {
-      el.textContent = text;
-      el.classList.remove('pop');
-      void el.offsetWidth;
-      el.classList.add('pop');
-    }
-    el.classList.remove('hidden');
-  }
-
   pause(): void {
     this.mode = 'paused';
     this.tool.release();
     this.touchUi?.show(false);
-    document.getElementById('coach')!.classList.add('hidden');
     this.menus.show('paused');
   }
 
@@ -520,9 +460,6 @@ class Game {
     this.touchUi?.show(false);
     this.hud.hide();
     this.markers.clear();
-    this.coach = null;
-    document.getElementById('coach')!.classList.add('hidden');
-    document.body.classList.remove('coaching');
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
@@ -604,7 +541,6 @@ class Game {
     this.hud.setDemolishedLabel(`${def.id[0].toUpperCase()}${def.id.slice(1)} down`);
     this.setAvailable(this.tools.map((t) => bring.includes(t.id as ToolId)));
     this.markers.show(this.activeJob.site, def.title.toLowerCase(), this.sites);
-    this.coach = !this.settings.tipsSeen && def.id === 'shed' ? { step: 0, t: 0 } : null;
     this.startPlaying(true);
   }
 
@@ -870,7 +806,6 @@ class Game {
     if (this.aimTimer > 0) return;
     this.aimTimer = 0.1;
     let text = '';
-    let rate = '';
     let prot = false;
     const hit = this.mode === 'playing' ? this.toolCtx.aim(4) : null;
     const owner = hit ? this.physics.ownerOf(hit.collider) : null;
@@ -890,11 +825,9 @@ class Game {
         else if (tag === Tag.Target && this.activeJob && owner.kind === 'world' && owner.world.destruction !== this.activeJob.site)
           text = "Neighbour's building · don't touch";
         prot = text.includes('protected') || text.includes("don't");
-        const r = prot ? null : this.tool.rating?.(mat);
-        if (r) rate = r;
       }
     }
-    const key = `${text}|${rate}`;
+    const key = text;
     if (key === this.aimKey) return;
     this.aimKey = key;
     const el = document.getElementById('aiminfo')!;
@@ -902,9 +835,6 @@ class Game {
     const m = document.getElementById('aim-mat')!;
     m.textContent = text;
     m.classList.toggle('prot', prot);
-    const rEl = document.getElementById('aim-rate')!;
-    rEl.className = rate;
-    rEl.textContent = rate === 'good' ? 'Good tool' : rate === 'ok' ? 'Slow' : rate === 'poor' ? 'Wrong tool' : '';
   }
 
   frame = (): void => {
@@ -943,13 +873,12 @@ class Game {
     }
     if (this.mode !== 'paused' && this.mode !== 'loading') {
       this.hurtCooldown -= dt;
-      this.player.update(dt, active);
-      this.tools.forEach((t, i) => t.update(dt, active && i === this.toolIndex));
       this.acc += dt;
       let steps = 0;
       const tp = performance.now();
       while (this.acc >= FIXED_DT && steps < 3) {
         for (const t of this.tools) t.fixedUpdate?.(FIXED_DT);
+        this.player.fixedUpdate(FIXED_DT, active);
         this.physics.world.step(this.physics.events);
         this.destruction.processImpacts();
         this.checkPlayerHits();
@@ -958,12 +887,13 @@ class Game {
       }
       if (steps === 3) this.acc = 0;
       this.physicsMs = performance.now() - tp;
+      this.player.updateCamera(dt, this.acc / FIXED_DT);
+      this.tools.forEach((t, i) => t.update(dt, active && i === this.toolIndex));
       for (const d of this.sites) d.update(dt);
       this.debris.update(dt);
       this.dust.update(dt);
       this.sparks.update(dt);
       this.markers.update(dt);
-      this.updateCoach(dt);
       this.updateAimInfo(dt);
       if (active) this.checkDanger(dt);
       this.audio.ambience(dt);

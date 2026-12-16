@@ -3,7 +3,7 @@ import { Hammer } from '../player/hammer';
 import { HP_PER_HIT, matColor, matDef } from '../voxel/materials';
 import { VOXEL } from '../voxel/grid';
 import type { Owner } from '../sim/physics';
-import type { Rating, Tool, ToolContext } from './context';
+import type { Tool, ToolContext } from './context';
 
 const REACH = 2.4;
 
@@ -57,11 +57,6 @@ export class HammerTool implements Tool {
 
   release(): void {
     this.hammer.release();
-  }
-
-  rating(mat: number): Rating {
-    const s = matDef(mat).strength;
-    return s <= 3 ? 'good' : s <= 6 ? 'ok' : 'poor';
   }
 
   charge(): number {

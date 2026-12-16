@@ -114,18 +114,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color:
 @keyframes pulse { 50% { transform: scale(1.06); } }
 
 /* Flat tool pictures drawn over the 3D view. */
-#viewmodel { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
-
-/* First-job tips. */
-#coach {
-  position: absolute; left: 50%; bottom: 112px; transform: translateX(-50%); z-index: 20;
-  width: min(520px, 86vw); padding: 11px 16px; border-radius: var(--radius);
-  background: var(--panel-solid); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border: 1px solid var(--line);
-  font-size: 15px; line-height: 1.35; pointer-events: none; text-align: left;
-}
-#coach::before { content: 'Tip'; display: block; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin-bottom: 2px; }
-#coach.pop { animation: coach-in 0.35s ease-out; }
-@keyframes coach-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+#viewmodel, .tool-fx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
 
 /* ------------------------------------------------------------------ panels */
 .panel-wrap {
@@ -270,7 +259,6 @@ body.touch .mouse-only { display: none; }
   animation: fadeout 1s 8s forwards;
 }
 @keyframes fadeout { to { opacity: 0; } }
-body.coaching #hint-touch { display: none; }
 #touch { position: fixed; inset: 0; z-index: 5; touch-action: none; }
 #stick-base {
   position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
@@ -310,9 +298,6 @@ body.touch #toolinfo { bottom: auto; top: 64px; left: auto; right: 14px; transfo
 body.touch #hint { display: none; }
 body.touch #finish-quick { top: 64px; right: 12px; padding: 9px 14px; }
 body.career.touch #toolinfo { top: 110px; }
-body.touch #coach { bottom: auto; top: 70px; left: 12px; transform: none; width: min(340px, 36vw); font-size: 13px; }
-body.touch #coach.pop { animation: coach-in-left 0.35s ease-out; }
-@keyframes coach-in-left { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @media (orientation: landscape) { body.touch .rotate-tip { display: none; } }
 
 @media (max-height: 500px) {
@@ -347,11 +332,6 @@ body.career .sandbox-only { display: none !important; }
 }
 #aim-mat { color: rgba(255, 255, 255, 0.9); background: rgba(0, 0, 0, 0.35); padding: 1px 8px; border-radius: 999px; }
 #aim-mat.prot { color: #ff8a80; }
-#aim-rate { padding: 1px 7px; border-radius: 999px; font-size: 11px; text-shadow: none; }
-#aim-rate:empty { display: none; }
-#aim-rate.good { background: rgba(94, 224, 138, 0.9); color: #0b2414; }
-#aim-rate.ok { background: rgba(255, 194, 26, 0.9); color: #1a1405; }
-#aim-rate.poor { background: rgba(255, 90, 79, 0.9); color: #2a0806; }
 #danger {
   position: absolute; left: 50%; top: calc(50% - 64px); transform: translateX(-50%); padding: 6px 14px; border-radius: 999px;
   background: rgba(200, 30, 24, 0.9); font-weight: 800; font-size: 14px; letter-spacing: 0.02em; pointer-events: none;
@@ -405,13 +385,10 @@ body.career .sandbox-only { display: none !important; }
 #loading.failed #ld-step::after { content: ''; }
 #loading.failed #ld-step { color: var(--bad); text-align: left; }
 #loading.failed #ld-fill { background: var(--bad); }
-.ld-tip { margin: 26px 0 0; min-height: 2.6em; font-size: 14px; line-height: 1.4; color: var(--ink); opacity: 0.85; transition: opacity 0.4s ease; }
-.ld-tip.out { opacity: 0; }
 @media (max-height: 480px) {
   .ld-scene { transform: scale(0.7); margin: -22px 0 -18px; }
   .ld-logo { margin: 10px 0 14px; }
   .ld-logo span:first-child, .ld-logo span:last-child { font-size: 38px; }
-  .ld-tip { margin-top: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ld-house i.f, #loading:not(.measuring) #ld-fill { animation: none; }

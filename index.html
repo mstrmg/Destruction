@@ -16,7 +16,6 @@
         <div class="logo ld-logo"><span>Wrecking</span><span>Day</span></div>
         <div class="ld-bar"><div id="ld-fill"></div></div>
         <div class="ld-row"><span id="ld-step">Downloading the game</span><span id="ld-pct"></span></div>
-        <p class="ld-tip" id="ld-tip">Cut the supports and let gravity do the work.</p>
       </div>
     </div>
     <script>
@@ -41,7 +40,7 @@
     <div id="hud" class="hidden">
       <div id="crosshair"><div id="charge"></div></div>
       <div id="danger" class="hidden">Look out above!</div>
-      <div id="aiminfo" class="hidden"><span id="aim-mat"></span><span id="aim-rate"></span></div>
+      <div id="aiminfo" class="hidden"><span id="aim-mat"></span></div>
       <div id="jobcard">
         <div class="jc-cell jc-main">
           <div class="jc-head"><span class="label" id="demolished-label">Map wrecked</span><span id="demolished">0%</span></div>
@@ -57,7 +56,6 @@
       <div id="hint-touch" class="touch-only">Left thumb: move &middot; drag right side: look &middot; tap a tool at the top to switch</div>
       <div id="stats" class="hidden"></div>
       <div id="hurt"></div>
-      <div id="coach" class="hidden"></div>
     </div>
 
     <div id="toasts"></div>
@@ -138,7 +136,6 @@
           <label class="set-label" for="set-vol">Volume <span id="set-vol-val"></span></label>
           <input type="range" id="set-vol" min="0" max="1" step="0.05" />
         </div>
-        <button id="tips-reset" class="secondary">Show the first-job tips again</button>
         <button id="settings-done">Done</button>
       </div>
     </div>
