@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#111111" />
+    <title>Wrecking Day</title>
+    <meta name="claude:search" content="A first-person voxel demolition game. Career mode with a job board, or a sandbox town: a shed, garage, farmhouse, grain silo, warehouse, apartment block and smokestack to knock down with a sledgehammer, pry bar, cut-off saw, jackhammer, cutting torch and explosive charges. Blocky voxels with realistic lighting, and tools drawn flat over the view. Works with mouse and keyboard or touch controls on phones." />
+    <link rel="stylesheet" href="./src/ui/style.css" />
+  </head>
+  <body>
+    <div id="loading" role="status" aria-live="polite">
+      <div class="ld-inner">
+        <div class="ld-scene" aria-hidden="true"><div class="ld-house" id="ld-house"></div><div class="ld-ground"></div></div>
+        <div class="logo ld-logo"><span>Wrecking</span><span>Day</span></div>
+        <div class="ld-bar"><div id="ld-fill"></div></div>
+        <div class="ld-row"><span id="ld-step">Downloading the game</span><span id="ld-pct"></span></div>
+      </div>
+    </div>
+    <script>
+      // Drawn before the game's code arrives: a little block house that keeps losing its corner.
+      (function () {
+        var h = document.getElementById('ld-house'), W = 9, H = 7, out = '';
+        for (var y = 0; y < H; y++)
+          for (var x = 0; x < W; x++) {
+            var roof = y >= 5, inset = roof ? (y - 4) : 0;
+            if (x < inset || x >= W - inset) continue;
+            var door = x === 4 && y < 2, win = (x === 1 || x === 7) && y === 3;
+            var c = roof ? 'r' : door ? 'd' : win ? 'w' : 'k';
+            var fall = x + y >= 10; // a clean diagonal break, so nothing is left hanging
+            var k = fall ? (W - x) + (H - y) : 0;
+            out += '<i class="' + c + (fall ? ' f' : '') + '" style="--x:' + x + ';--y:' + y + ';--k:' + k + ';--s:' + ((x * 7 + y * 3) % 5) + '"></i>';
+          }
+        h.innerHTML = out;
+      })();
+    </script>
+    <div id="app"></div>
+
+    <div id="hud" class="hidden">
+      <div id="crosshair"><div id="charge"></div></div>
+      <div id="danger" class="hidden">Look out above!</div>
+      <div id="aiminfo" class="hidden"><span id="aim-mat"></span></div>
+      <div id="jobcard">
+        <div class="jc-cell jc-main">
+          <div class="jc-head"><span class="label" id="demolished-label">Map wrecked</span><span id="demolished">0%</span></div>
+          <div class="jc-bar"><div id="demolished-bar"></div><i class="career-only" style="left: 50%"></i><i class="career-only" style="left: 95%"></i></div>
+        </div>
+        <div class="jc-cell career-only" id="timer-stat"><span class="label">Time</span><b id="timer">0:00</b></div>
+        <div class="jc-cell" id="damage-stat"><span class="label">Damage</span><b id="damage">$0</b></div>
+      </div>
+      <div id="toolinfo"><span id="tool-label">Sledgehammer</span><span id="tool-status">Ready</span></div>
+      <div id="toolbar"></div>
+      <button id="finish-quick" class="career-only hidden">Finish job</button>
+      <div id="hint" class="mouse-only"></div>
+      <div id="hint-touch" class="touch-only">Left thumb: move &middot; drag right side: look &middot; tap a tool at the top to switch</div>
+      <div id="stats" class="hidden"></div>
+      <div id="hurt"></div>
+    </div>
+
+    <div id="toasts"></div>
+
+    <div id="start" class="panel-wrap">
+      <div class="panel">
+        <div class="logo"><span>Wrecking</span><span>Day</span></div>
+        <div class="tape"></div>
+        <p class="lead">Run a small wrecking crew. Take a job, bring the right tools, bring the building down without touching anything else, and get paid.</p>
+        <p class="tip" id="career-summary"></p>
+        <p class="tip touch-only rotate-tip">Best played with your phone sideways.</p>
+        <button id="career-btn" disabled>Loading&hellip;</button>
+        <button id="start-btn" class="secondary" disabled>Sandbox: every tool, no clock</button>
+        <button id="settings-btn" class="secondary">Settings</button>
+      </div>
+    </div>
+
+    <div id="board" class="panel-wrap hidden">
+      <div class="panel wide">
+        <div class="board-head">
+          <div><div class="eyebrow">Job board</div><h2>Pick a job</h2></div>
+          <div class="cash"><span class="label">Cash</span><span id="cash">$0</span></div>
+        </div>
+        <p class="tip warn hidden" id="debt-note">You're in debt. Only small jobs are offered until you're back above $0.</p>
+        <div id="job-list"></div>
+        <h3>Tools</h3>
+        <div id="shop-list"></div>
+        <div class="row-btns">
+          <button id="board-menu-btn" class="secondary">Main menu</button>
+          <button id="career-reset-btn" class="secondary">Start the business over</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="briefing" class="panel-wrap hidden">
+      <div class="panel">
+        <div class="eyebrow" id="brief-loc"></div>
+        <h1 id="brief-title"></h1>
+        <p class="lead" id="brief-text"></p>
+        <table class="terms" id="brief-terms"></table>
+        <h3>Bring</h3>
+        <div id="bring"></div>
+        <p class="tip" id="brief-tip">Tip: walk the site first and spot what must not be damaged.</p>
+        <div class="row-btns sticky-foot">
+          <button id="brief-back-btn" class="secondary">Back</button>
+          <button id="job-start-btn">Start the job</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="paused" class="panel-wrap hidden">
+      <div class="panel small wide">
+        <h2>Paused</h2>
+        <button id="resume-btn">Resume</button>
+        <div class="sandbox-only" id="sites"></div>
+        <button id="reset-btn" class="secondary sandbox-only">Reset the map</button>
+        <button id="finish-btn" class="secondary career-only">Finish the job now</button>
+        <button id="pause-settings-btn" class="secondary">Settings</button>
+        <button id="menu-btn" class="secondary sandbox-only">Main menu</button>
+      </div>
+    </div>
+
+    <div id="settings" class="panel-wrap hidden">
+      <div class="panel small wide settings">
+        <h2>Settings</h2>
+        <div class="setting">
+          <div class="set-label">Graphics</div>
+          <div class="seg" id="set-quality">
+            <button data-q="auto">Auto</button><button data-q="high">High</button><button data-q="low">Low</button>
+          </div>
+          <p class="tip" id="set-quality-note"></p>
+        </div>
+        <div class="setting">
+          <label class="set-label" for="set-sens">Look speed <span id="set-sens-val"></span></label>
+          <input type="range" id="set-sens" min="0.4" max="2.5" step="0.1" />
+        </div>
+        <div class="setting">
+          <label class="set-label" for="set-vol">Volume <span id="set-vol-val"></span></label>
+          <input type="range" id="set-vol" min="0" max="1" step="0.05" />
+        </div>
+        <button id="settings-done">Done</button>
+      </div>
+    </div>
+
+    <div id="results" class="panel-wrap hidden">
+      <div class="panel">
+        <div class="eyebrow" id="results-title">Job complete</div>
+        <div id="grade-row">
+          <div id="grade-letter">B</div>
+          <div id="grade-score"></div>
+        </div>
+        <table class="terms" id="grade-table"></table>
+        <h3>Bill</h3>
+        <table class="terms" id="bill-table"></table>
+        <p class="tip" id="results-note"></p>
+        <div class="sticky-foot"><button id="retry-btn">Back to the job board</button></div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
