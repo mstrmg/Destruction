@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#1a1424" />
+    <title>Embers of Wickhaven</title>
+    <meta name="claude:search" content="A first-person voxel action RPG prototype. Relight three beacons on a gloom-covered island, fight Gloam creatures with a sword combo and dodge, collect embers, level up and buy upgrades. Realistic lighting on blocky voxels. Mouse and keyboard or touch controls." />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="hud" class="hidden">
+      <div id="crosshair"></div>
+      <div id="objective"><span class="eyebrow">Quest</span><span id="obj-text"></span></div>
+      <div id="vitals">
+        <div class="lvl"><span id="lvl">1</span></div>
+        <div class="bars">
+          <div class="bar hp"><div id="hp-fill"></div><div id="hp-lag"></div><span id="hp-text"></span></div>
+          <div class="bar st"><div id="st-fill"></div></div>
+          <div class="bar xp"><div id="xp-fill"></div></div>
+        </div>
+      </div>
+      <div id="purse">
+        <div class="chip"><i class="ember-ico"></i><b id="embers">0</b></div>
+        <div class="chip" id="potion-chip"><i class="potion-ico"></i><b id="potions">0</b><kbd class="mouse-only">Q</kbd></div>
+      </div>
+      <div id="boss" class="hidden"><div class="boss-name">Gloam Warden</div><div class="bar"><div id="boss-fill"></div></div></div>
+      <div id="prompt" class="hidden"></div>
+      <div id="hurt"></div>
+      <div id="help" class="mouse-only">WASD move &middot; Shift sprint &middot; Space jump &middot; Click attack &middot; Right-click or C dodge &middot; E use &middot; Q potion</div>
+    </div>
+    <canvas id="overlay"></canvas>
+
+    <div id="toasts"></div>
+
+    <div id="dialogue" class="hidden">
+      <div class="dlg-name" id="dlg-name"></div>
+      <div class="dlg-text" id="dlg-text"></div>
+      <div class="dlg-next"><span class="mouse-only">E or click</span><span class="touch-only">Tap</span> to continue</div>
+    </div>
+
+    <div id="start" class="panel-wrap">
+      <div class="panel">
+        <div class="logo"><small>Embers of</small><span>Wickhaven</span></div>
+        <p class="lead">The beacons of Wickhaven have gone cold and the Gloam has crept in with the dusk. You are the new lamplighter. Clear the creatures, relight the three beacons, and bring the day back.</p>
+        <p class="tip touch-only">Best played with your phone sideways.</p>
+        <button id="play-btn" disabled>Building the island&hellip;</button>
+        <button id="new-btn" class="secondary hidden">Start over</button>
+        <div class="seg" id="quality"><button data-q="auto">Auto</button><button data-q="high">High</button><button data-q="low">Low</button></div>
+        <p class="tip">Graphics</p>
+      </div>
+    </div>
+
+    <div id="paused" class="panel-wrap hidden">
+      <div class="panel small">
+        <h2>Paused</h2>
+        <div id="sheet"></div>
+        <button id="resume-btn">Resume</button>
+        <label class="slider">Look speed <input type="range" id="sens" min="0.4" max="2.5" step="0.1" /></label>
+        <label class="slider">Volume <input type="range" id="vol" min="0" max="1" step="0.05" /></label>
+      </div>
+    </div>
+
+    <div id="shop" class="panel-wrap hidden">
+      <div class="panel small">
+        <div class="eyebrow">Tobble's Trades</div>
+        <h2>"Embers for goods, goods for embers."</h2>
+        <div id="shop-list"></div>
+        <button id="shop-close">Done</button>
+      </div>
+    </div>
+
+    <div id="dead" class="panel-wrap hidden">
+      <div class="panel small">
+        <h2>You fell</h2>
+        <p class="lead" id="dead-text"></p>
+        <button id="respawn-btn">Rise again</button>
+      </div>
+    </div>
+
+    <div id="ending" class="panel-wrap hidden">
+      <div class="panel small">
+        <div class="eyebrow">Chapter one complete</div>
+        <h2>Wickhaven is bright again</h2>
+        <p class="lead">All three beacons burn. The Gloam has fallen back to the sea, for now. Thanks for playing this first slice.</p>
+        <button id="ending-btn">Keep exploring</button>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

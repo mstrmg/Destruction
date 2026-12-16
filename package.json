@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "rpg": "vite rpg",
+    "rpg:build": "tsc --noEmit -p rpg && vite build rpg"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
